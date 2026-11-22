@@ -25,8 +25,6 @@ import {
   Users,
   Receipt,
   Wallet,
-  TrendingUp,
-  RefreshCw,
 } from "lucide-react";
 
 /* ───────── Types ───────── */
@@ -52,6 +50,8 @@ type InvoiceOption = {
   grandTotal: number;
   paidAmount: number;
   balanceAmount: number;
+  returnedAmount: number; // 🆕
+  effectiveBalanceAmount: number; // 🆕
   paymentStatus: string;
   itemsCount: number;
 };
@@ -64,6 +64,8 @@ type InvoiceRow = {
   grandTotal: number;
   paidAmount: number;
   balanceAmount: number;
+  returnedAmount: number; // 🆕
+  effectiveBalanceAmount: number; // 🆕
   paymentStatus: string;
   mrs: MrRow[];
 };
@@ -144,18 +146,31 @@ const emptyDealer = (): DealerRow => ({
   invoices: [],
 });
 
+/* 🆕 selectable if there's still an effective balance after returns */
 const isInvoiceSelectable = (inv: any) => {
   const status = cleanText(inv?.paymentStatus).toUpperCase();
-  const balance = Number(
-    inv?.balanceAmount ?? inv?.grandTotal - inv?.paidAmount,
+  const effective = Number(
+    inv?.effectiveBalanceAmount ??
+      inv?.balanceAmount ??
+      (inv?.grandTotal ?? 0) - (inv?.paidAmount ?? 0),
   );
-  return status !== "PAID" && balance > 0;
+  return status !== "PAID" && status !== "CANCELLED" && effective > 0;
 };
 
 const normalizeInvoiceOption = (inv: any): InvoiceOption => {
   const grandTotal = Number(inv?.grandTotal ?? 0);
   const paidAmount = Number(inv?.paidAmount ?? 0);
-  const balanceAmount = Number(inv?.balanceAmount ?? grandTotal - paidAmount);
+  const rawBalance = Number(inv?.balanceAmount);
+  const balanceAmount = Number.isFinite(rawBalance)
+    ? rawBalance
+    : grandTotal - paidAmount;
+  const returnedAmount = Number(inv?.returnedAmount ?? 0);
+  const effectiveBalanceAmount = Number.isFinite(
+    Number(inv?.effectiveBalanceAmount),
+  )
+    ? Number(inv?.effectiveBalanceAmount)
+    : Math.max(0, balanceAmount - returnedAmount);
+
   return {
     _id: resolveId(inv),
     invoiceNo: cleanText(inv?.invoiceNo),
@@ -163,6 +178,8 @@ const normalizeInvoiceOption = (inv: any): InvoiceOption => {
     grandTotal,
     paidAmount,
     balanceAmount,
+    returnedAmount,
+    effectiveBalanceAmount,
     paymentStatus: cleanText(inv?.paymentStatus),
     itemsCount: Array.isArray(inv?.items) ? inv.items.length : 0,
   };
@@ -208,6 +225,10 @@ function SectionHeader({
 
 /* ───────── FileUpload ───────── */
 function FileUpload({ label, fileName, fileUrl, onUpload }: any) {
+  const fullUrl =
+    fileUrl && !/^https?:\/\//i.test(fileUrl)
+      ? `${process.env.NEXT_PUBLIC_MEDIA_URL || ""}${fileUrl}`
+      : fileUrl;
   return (
     <div className="space-y-1.5">
       <Label className="text-xs font-medium text-slate-600">{label}</Label>
@@ -223,9 +244,9 @@ function FileUpload({ label, fileName, fileUrl, onUpload }: any) {
             {fileName ? "Change file" : "Upload file"}
           </span>
         </label>
-        {fileName && (
+        {fileName && fullUrl && (
           <a
-            href={`${process.env.NEXT_PUBLIC_MEDIA_URL || ""}${fileUrl}`}
+            href={fullUrl}
             target="_blank"
             rel="noreferrer"
             className="max-w-[120px] truncate text-xs font-medium text-[#2f8a2f] underline hover:text-[#3aa838]"
@@ -345,6 +366,8 @@ export default function CollectionCreatePage() {
             grandTotal: option.grandTotal,
             paidAmount: option.paidAmount,
             balanceAmount: option.balanceAmount,
+            returnedAmount: option.returnedAmount,
+            effectiveBalanceAmount: option.effectiveBalanceAmount,
             paymentStatus: option.paymentStatus,
             mrs: [emptyMr()],
           },
@@ -386,8 +409,9 @@ export default function CollectionCreatePage() {
     }));
     if (!dealerId) return;
     try {
+      // 🆕 use the return-aware endpoint
       const res = await api.get(
-        `/sales-invoices?customerId=${dealerId}&limit=1000`,
+        `/sales-invoices/for-collection?customerId=${dealerId}&limit=1000`,
       );
       const list = (res?.data?.data ?? res?.data ?? []).map(
         normalizeInvoiceOption,
@@ -503,11 +527,20 @@ export default function CollectionCreatePage() {
             );
           }, 0),
         );
-        if (totalReduction > roundMoney(inv.balanceAmount) + 0.005) {
+        // 🆕 compare to effectiveBalanceAmount
+        if (totalReduction > roundMoney(inv.effectiveBalanceAmount) + 0.005) {
           errors.push(
-            `Invoice ${inv.invoiceNo}: reduction exceeds due (${moneyFmt(
-              totalReduction,
-            )} / ${moneyFmt(inv.balanceAmount)})`,
+            inv.returnedAmount > 0
+              ? `Invoice ${inv.invoiceNo}: reduction ৳${moneyFmt(
+                  totalReduction,
+                )} exceeds collectible ৳${moneyFmt(
+                  inv.effectiveBalanceAmount,
+                )} (৳${moneyFmt(inv.balanceAmount)} − ৳${moneyFmt(
+                  inv.returnedAmount,
+                )} returned)`
+              : `Invoice ${inv.invoiceNo}: reduction exceeds due (${moneyFmt(
+                  totalReduction,
+                )} / ${moneyFmt(inv.effectiveBalanceAmount)})`,
           );
         }
         for (const mr of inv.mrs) {
@@ -718,7 +751,7 @@ export default function CollectionCreatePage() {
           </div>
         </div>
 
-        {/* 4 quick stat cards (restored) */}
+        {/* Stat cards */}
         <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
           {[
             {
@@ -852,10 +885,7 @@ export default function CollectionCreatePage() {
                           )}
                         </div>
                         {dealer.dealerId && dealer.invoices.length > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px]"
-                          >
+                          <Badge variant="outline" className="text-[10px]">
                             {dealer.invoices.length} invoice(s)
                           </Badge>
                         )}
@@ -870,7 +900,6 @@ export default function CollectionCreatePage() {
                         </Button>
                       </div>
 
-                      {/* Dealer summary row (restored) */}
                       {dealer.dealerId && dealer.invoices.length > 0 && (
                         <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
                           <div>
@@ -900,7 +929,6 @@ export default function CollectionCreatePage() {
                         </div>
                       )}
 
-                      {/* Dealer body */}
                       <div className="p-3 space-y-3">
                         {/* Dealer search */}
                         <div className="relative">
@@ -938,7 +966,6 @@ export default function CollectionCreatePage() {
                           )}
                         </div>
 
-                        {/* Invoice picker + attached */}
                         {dealer.dealerId && (
                           <div className="grid gap-3 lg:grid-cols-2">
                             {/* Available invoices */}
@@ -1021,13 +1048,23 @@ export default function CollectionCreatePage() {
                                             {selected ? "Selected" : "Add"}
                                           </Badge>
                                         </div>
-                                        <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
+                                        <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
                                           <span>
-                                            Due:{" "}
+                                            Collectible:{" "}
                                             <b className="text-slate-900 tabular-nums">
-                                              ৳ {moneyFmt(inv.balanceAmount)}
+                                              ৳{" "}
+                                              {moneyFmt(
+                                                inv.effectiveBalanceAmount,
+                                              )}
                                             </b>
                                           </span>
+                                          {inv.returnedAmount > 0 && (
+                                            <span className="rounded bg-amber-50 px-1 py-0.5 text-[9px] font-medium text-amber-700">
+                                              {moneyFmt(inv.balanceAmount)} −{" "}
+                                              {moneyFmt(inv.returnedAmount)}{" "}
+                                              returned
+                                            </span>
+                                          )}
                                           <span>
                                             Total:{" "}
                                             <b className="text-slate-700 tabular-nums">
@@ -1070,15 +1107,19 @@ export default function CollectionCreatePage() {
                                     );
                                     const overDue =
                                       totalReduction >
-                                      roundMoney(inv.balanceAmount) + 0.005;
-                                    const usagePercent = inv.balanceAmount
-                                      ? Math.min(
-                                          100,
-                                          (totalReduction /
-                                            roundMoney(inv.balanceAmount)) *
+                                      roundMoney(inv.effectiveBalanceAmount) +
+                                        0.005;
+                                    const usagePercent =
+                                      inv.effectiveBalanceAmount > 0
+                                        ? Math.min(
                                             100,
-                                        )
-                                      : 0;
+                                            (totalReduction /
+                                              roundMoney(
+                                                inv.effectiveBalanceAmount,
+                                              )) *
+                                              100,
+                                          )
+                                        : 0;
 
                                     return (
                                       <div
@@ -1094,7 +1135,6 @@ export default function CollectionCreatePage() {
                                             <div className="font-mono text-xs font-semibold text-slate-900">
                                               {inv.invoiceNo}
                                             </div>
-                                            {/* Progress bar (restored) */}
                                             <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                                               <div
                                                 className={`h-full rounded-full transition-all ${
@@ -1113,11 +1153,25 @@ export default function CollectionCreatePage() {
                                                 <b className="text-slate-900 tabular-nums">
                                                   ৳ {moneyFmt(totalReduction)}
                                                 </b>{" "}
-                                                / Due:{" "}
+                                                / Collectible:{" "}
                                                 <b className="text-slate-700 tabular-nums">
-                                                  ৳ {moneyFmt(inv.balanceAmount)}
+                                                  ৳{" "}
+                                                  {moneyFmt(
+                                                    inv.effectiveBalanceAmount,
+                                                  )}
                                                 </b>
                                               </span>
+                                              {inv.returnedAmount > 0 && (
+                                                <span className="rounded bg-amber-50 px-1 py-0.5 text-[9px] font-medium text-amber-700">
+                                                  (৳{" "}
+                                                  {moneyFmt(inv.balanceAmount)}{" "}
+                                                  − ৳{" "}
+                                                  {moneyFmt(
+                                                    inv.returnedAmount,
+                                                  )}{" "}
+                                                  returned)
+                                                </span>
+                                              )}
                                             </div>
                                           </div>
                                           <div className="flex gap-1">
@@ -1162,7 +1216,9 @@ export default function CollectionCreatePage() {
                                                   );
                                             const exceedsDue =
                                               reduction >
-                                              roundMoney(inv.balanceAmount) +
+                                              roundMoney(
+                                                inv.effectiveBalanceAmount,
+                                              ) +
                                                 0.005;
                                             const dup =
                                               inv.mrs.filter(
@@ -1679,7 +1735,6 @@ export default function CollectionCreatePage() {
               </CardContent>
             </Card>
 
-            {/* How it works (restored) */}
             <div className="rounded-lg border border-[#3aa838]/30 bg-gradient-to-br from-[#3aa838]/5 to-white p-3">
               <div className="mb-1.5 text-xs font-semibold text-[#2f8a2f]">
                 How it works
@@ -1693,6 +1748,11 @@ export default function CollectionCreatePage() {
                   <b className="text-slate-900">Deduct mode:</b> Commission
                   taken from cash. Reduction = cash (≤ due). Bank receives
                   cash − commission.
+                </div>
+                <div className="pt-1 text-amber-700">
+                  <b>Sales returns:</b> automatically reduce the collectible
+                  balance — you can never collect more than what the dealer
+                  actually owes after returns.
                 </div>
               </div>
             </div>
