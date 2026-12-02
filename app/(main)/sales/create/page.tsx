@@ -290,7 +290,7 @@ function SectionHeader({
   right?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm dark:border-slate-800">
       <div className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#3aa838]/10 text-[#3aa838] dark:bg-[#3aa838]/15 dark:text-[#9bdd91]">
           <Icon className="h-4 w-4" />
@@ -761,7 +761,18 @@ function SalesOrderCreatePageInner() {
     }, 300);
   };
 
-  const addRow = () => append(makeLine());
+  const addRow = useCallback(() => {
+    append(makeLine());
+    // Auto-scroll to the newly added row
+    requestAnimationFrame(() => {
+      const newRow = document.querySelector(
+        `[data-row-index="${fields.length}"]`
+      );
+      if (newRow) {
+        newRow.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+  }, [append, fields.length]);
 
   const duplicateRow = (index: number) => {
     const row = getValues(`items.${index}`) as LineItem | undefined;
@@ -1142,6 +1153,7 @@ function SalesOrderCreatePageInner() {
                   return (
                     <div
                       key={field.id}
+                      data-row-index={index}
                       className={`rounded-xl border-2 bg-white p-3 transition-colors dark:bg-slate-900 ${
                         lowStock
                           ? "border-rose-300 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20"
@@ -1359,6 +1371,21 @@ function SalesOrderCreatePageInner() {
                     </div>
                   );
                 })}
+
+                {fields.length > 0 && (
+                  <div className="flex justify-center pt-2 pb-4">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={addRow}
+                      className="h-9 gap-1.5 text-xs border-[#3aa838]/40 bg-[#3aa838]/5 text-[#2f8a2f] hover:bg-[#3aa838]/10"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add another item
+                    </Button>
+                  </div>
+                )}
 
                 {fields.length === 0 && (
                   <div className="rounded-xl border-2 border-dashed border-slate-200 p-8 text-center dark:border-slate-700">

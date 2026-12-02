@@ -21,6 +21,10 @@ import {
   Loader2,
 } from "lucide-react";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* ---------- updated types ---------- */
 type TransferStatus =
   | "REQUESTED"
@@ -344,7 +348,7 @@ function buildTransferPrintHtml(transfer: TransferDoc): string {
     <div style="text-align: right;">
       <div style="font-size: 22px; font-weight: 800;">#${transferNo}</div>
       <div style="font-size: 12px; opacity: 0.8;">${dateFmt(createdDate)}</div>
-      ${transfer.voucherId ? `<div style="font-size: 11px; opacity: 0.7; margin-top: 2px;">Voucher: ${transfer.voucherId}</div>` : ""}
+      ${transfer?.voucherId ? `<div style="font-size: 11px; opacity: 0.7; margin-top: 2px;">Voucher: ${transfer?.voucherId}</div>` : ""}
     </div>
   </div>
   <div style="padding: 14px 28px; display: flex; gap: 16px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
@@ -415,11 +419,36 @@ function buildTransferPrintHeaderRight(transfer: TransferDoc): string {
     </div>`;
 }
 
-/* =============================================================== */
+/* ===============================================================
+   Page (Protected)
+=============================================================== */
 export default function WarehouseTransferActionPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.warehousetransfer.view,
+        PERMISSIONS.warehousetransfer.create,
+        PERMISSIONS.warehousetransfer.edit,
+        PERMISSIONS.warehousetransfer.delete,
+      ]}
+    >
+      <WarehouseTransferActionPageInner />
+    </Protected>
+  );
+}
+
+/* ===============================================================
+   Inner
+=============================================================== */
+function WarehouseTransferActionPageInner() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params?.id;
+
+  const hasAccess = usePermissionCheck();
+  const canEdit = hasAccess({
+    permissions: PERMISSIONS.warehousetransfer.edit,
+  });
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -837,7 +866,7 @@ export default function WarehouseTransferActionPage() {
 
   const senderName = getName(transfer.sender);
   const receiverName = getName(transfer.receiver);
-  const editable = canEditQty(transfer);
+  const editable = canEditQty(transfer) && canEdit;
   const workflowCount = workflowLabels.length;
 
   return (
@@ -1340,22 +1369,24 @@ export default function WarehouseTransferActionPage() {
                 </CardContent>
               </Card>
 
-              <Card className="shadow-sm">
-                <CardHeader>
-                  <CardTitle>Remarks</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <textarea
-                    className="min-h-[110px] w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none"
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="Optional remarks for approval / review"
-                  />
-                  <div className="text-xs text-muted-foreground">
-                    These remarks will be attached to approval workflow actions.
-                  </div>
-                </CardContent>
-              </Card>
+              {canEdit && (
+                <Card className="shadow-sm">
+                  <CardHeader>
+                    <CardTitle>Remarks</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <textarea
+                      className="min-h-[110px] w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none"
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      placeholder="Optional remarks for approval / review"
+                    />
+                    <div className="text-xs text-muted-foreground">
+                      These remarks will be attached to approval workflow actions.
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
 
               <Card className="shadow-sm">
                 <CardHeader>
@@ -1363,7 +1394,7 @@ export default function WarehouseTransferActionPage() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {/* REQUESTED / DRAFT */}
-                  {transfer.status === "REQUESTED" && (
+                  {canEdit && transfer.status === "REQUESTED" && (
                     <>
                       <Button
                         className="w-full"
@@ -1398,7 +1429,7 @@ export default function WarehouseTransferActionPage() {
                   )}
 
                   {/* RECEIVER_NSM_APPROVED */}
-                  {transfer.status === "RECEIVER_NSM_APPROVED" && (
+                  {canEdit && transfer.status === "RECEIVER_NSM_APPROVED" && (
                     <>
                       {canApproveSender(transfer) && (
                         <Button
@@ -1433,7 +1464,7 @@ export default function WarehouseTransferActionPage() {
                   )}
 
                   {/* SENDER_REVIEWED */}
-                  {transfer.status === "SENDER_REVIEWED" && (
+                  {canEdit && transfer.status === "SENDER_REVIEWED" && (
                     <>
                       {canApproveSenderNSM(transfer) && (
                         <Button
@@ -1457,7 +1488,7 @@ export default function WarehouseTransferActionPage() {
                   )}
 
                   {/* SENDER_NSM_APPROVED */}
-                  {transfer.status === "SENDER_NSM_APPROVED" && (
+                  {canEdit && transfer.status === "SENDER_NSM_APPROVED" && (
                     <>
                       <Button
                         className="w-full"
@@ -1479,7 +1510,7 @@ export default function WarehouseTransferActionPage() {
                     </>
                   )}
 
-                  {/* Print button */}
+                  {/* Print button — read-only, gated by workflow stage only */}
                   {canPrint(transfer) && (
                     <div className="w-full">
                       <GlobalPrintButton
@@ -1501,7 +1532,7 @@ export default function WarehouseTransferActionPage() {
                   )}
 
                   {/* Receive section (SENT) */}
-                  {canReceive(transfer.status) && (
+                  {canEdit && canReceive(transfer.status) && (
                     <>
                       <div className="rounded-2xl border bg-slate-50 p-4">
                         <div className="text-sm font-semibold">
@@ -1544,7 +1575,7 @@ export default function WarehouseTransferActionPage() {
                   )}
 
                   {/* HOLD state */}
-                  {transfer.status === "HOLD" && (
+                  {canEdit && transfer.status === "HOLD" && (
                     <Button
                       className="w-full"
                       onClick={completeReceived}
@@ -1555,7 +1586,7 @@ export default function WarehouseTransferActionPage() {
                   )}
 
                   {/* AWAITING_REMAINING state */}
-                  {transfer.status === "AWAITING_REMAINING" && (
+                  {canEdit && transfer.status === "AWAITING_REMAINING" && (
                     <>
                       <Button
                         className="w-full"
@@ -1637,6 +1668,7 @@ export default function WarehouseTransferActionPage() {
                     </>
                   )}
 
+                  {/* COMPLETED — read-only info */}
                   {transfer.status === "COMPLETED" && (
                     <div className="rounded-2xl border bg-emerald-50 p-4 text-sm text-emerald-900">
                       This transfer is completed. No more workflow actions are

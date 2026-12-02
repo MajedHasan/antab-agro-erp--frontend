@@ -24,6 +24,10 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type Zone = { _id: string; name: string };
 type Region = {
   _id?: string;
@@ -32,7 +36,29 @@ type Region = {
   description?: string;
 };
 
+/* ---------------- Page (Protected) ---------------- */
 export default function RegionsPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.region.view,
+        PERMISSIONS.region.create,
+        PERMISSIONS.region.edit,
+        PERMISSIONS.region.delete,
+      ]}
+    >
+      <RegionsPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function RegionsPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.region.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.region.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.region.delete });
+
   const [zones, setZones] = useState<Zone[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
   const [page, setPage] = useState(1);
@@ -107,6 +133,17 @@ export default function RegionsPage() {
 
   const onSubmit = async (ev?: React.FormEvent) => {
     ev?.preventDefault();
+
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit regions");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create regions");
+      }
+    }
+
     try {
       if (!form.name || !form.zone) return toast.error("Name & Zone required");
       if (editing?._id) {
@@ -125,6 +162,10 @@ export default function RegionsPage() {
 
   const onBulSubmit = async (e?: React.FormEvent) => {
     e.preventDefault();
+
+    if (!canCreate) {
+      return toast.error("You don't have permission to create regions");
+    }
 
     if (!form.zone) return toast.error("Select a zone first");
 
@@ -208,10 +249,12 @@ export default function RegionsPage() {
             </SelectContent>
           </Select>
 
-          <Button onClick={onCreate}>
-            <Plus className="w-4 h-4 mr-2" />
-            New Region
-          </Button>
+          {canCreate && (
+            <Button onClick={onCreate}>
+              <Plus className="w-4 h-4 mr-2" />
+              New Region
+            </Button>
+          )}
         </div>
       </div>
 
@@ -243,20 +286,24 @@ export default function RegionsPage() {
                   <TableCell>{r.description}</TableCell>
                   <TableCell>
                     <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onEdit(r)}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => onDelete(r._id)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onEdit(r)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => onDelete(r._id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

@@ -2,6 +2,10 @@
 
 import { useMemo, useRef, useState } from "react";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* =========================================================
    TYPES
 ========================================================= */
@@ -179,10 +183,25 @@ const columns: Array<{
 ];
 
 /* =========================================================
-   PAGE
+   Page (Protected)
 ========================================================= */
 
 export default function DealerBulkImportPage() {
+  return (
+    <Protected permissions={PERMISSIONS.dealer.create}>
+      <DealerBulkImportPageInner />
+    </Protected>
+  );
+}
+
+/* =========================================================
+   Inner
+========================================================= */
+
+function DealerBulkImportPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.dealer.create });
+
   const fileInputRef =
     useRef<HTMLInputElement | null>(null);
 
@@ -244,6 +263,7 @@ export default function DealerBulkImportPage() {
   ======================================================= */
 
   const canConfirm =
+    canCreate &&
     !!preview &&
     preview.validRows > 0 &&
     !loading &&
@@ -563,6 +583,14 @@ export default function DealerBulkImportPage() {
   ======================================================= */
 
   async function confirmImport() {
+    if (!canCreate) {
+      setError(
+        "You don't have permission to import dealers.",
+      );
+
+      return;
+    }
+
     if (
       !preview ||
       preview.validRows === 0

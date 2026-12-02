@@ -206,7 +206,7 @@ export default function CropsPage() {
         <div>
           <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
             <Link
-              href="/marketing&sales/setup"
+              href="/marketing-sales/setup"
               className="transition-colors hover:text-foreground"
             >
               Marketing Setup
@@ -330,7 +330,7 @@ export default function CropsPage() {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem asChild>
                             <Link
-                              href={`/marketing&sales/setup/crops/${crop._id}`}
+                              href={`/marketing-sales/setup/crops/${crop._id}`}
                             >
                               <ArrowRight className="mr-2 h-4 w-4" />
                               Configure

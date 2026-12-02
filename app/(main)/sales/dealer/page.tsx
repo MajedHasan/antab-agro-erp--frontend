@@ -25,6 +25,10 @@ import DealerAddEditModal from "./_components/DealerAddEditModal";
 import DealerViewModal from "./_components/DealerViewModal";
 import Link from "next/link";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* =========================
    Types / Media model
    ========================= */
@@ -124,10 +128,34 @@ function toMediaId(v?: IMedia | string | null | undefined) {
 }
 
 /* =========================
-   Component
+   Page (Protected)
    ========================= */
 
 export default function DealersPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.dealer.view,
+        PERMISSIONS.dealer.create,
+        PERMISSIONS.dealer.edit,
+        PERMISSIONS.dealer.delete,
+      ]}
+    >
+      <DealersPageInner />
+    </Protected>
+  );
+}
+
+/* =========================
+   Inner
+   ========================= */
+
+function DealersPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.dealer.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.dealer.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.dealer.delete });
+
   // region data
   const [zones, setZones] = useState<Zone[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
@@ -940,20 +968,24 @@ export default function DealersPage() {
             </SelectContent>
           </Select>
 
-          <Button
-            onClick={() => onCreate()}
-            className="bg-green-600 hover:bg-green-700 text-white"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Dealer Create
-          </Button>
+          {canCreate && (
+            <Button
+              onClick={() => onCreate()}
+              className="bg-green-600 hover:bg-green-700 text-white"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Dealer Create
+            </Button>
+          )}
 
-          <Button asChild className="text-white">
-            <Link href="/sales/dealer/import">
-              <Plus className="mr-2 h-4 w-4" />
-              Bulk Import
-            </Link>
-          </Button>
+          {canCreate && (
+            <Button asChild className="text-white">
+              <Link href="/sales/dealer/import">
+                <Plus className="mr-2 h-4 w-4" />
+                Bulk Import
+              </Link>
+            </Button>
+          )}
 
         </div>
       </div>
@@ -1035,21 +1067,25 @@ export default function DealersPage() {
                           <Eye className="w-4 h-4" />
                         </Button>
 
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onEdit(d)}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
+                        {canEdit && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => onEdit(d)}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        )}
 
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => onDelete(d._id)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        {canDelete && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => onDelete(d._id)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

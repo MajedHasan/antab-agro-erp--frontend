@@ -31,6 +31,10 @@ import {
   Trash2,
 } from "lucide-react";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type TransferType = "WAREHOUSE_TO_WAREHOUSE" | "FACTORY_TO_WAREHOUSE";
 
 type Location = {
@@ -149,8 +153,30 @@ function calcAvailable(sd?: StockDoc | null) {
   return q + inc - rs - rt;
 }
 
+/* ---------------- Page (Protected) ---------------- */
 export default function WarehouseTransferCreatePage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.warehousetransfer.view,
+        PERMISSIONS.warehousetransfer.create,
+        PERMISSIONS.warehousetransfer.edit,
+        PERMISSIONS.warehousetransfer.delete,
+      ]}
+    >
+      <WarehouseTransferCreatePageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function WarehouseTransferCreatePageInner() {
   const router = useRouter();
+
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({
+    permissions: PERMISSIONS.warehousetransfer.create,
+  });
 
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
@@ -596,6 +622,11 @@ export default function WarehouseTransferCreatePage() {
   }
 
   async function submitTransfer() {
+    if (!canCreate) {
+      toast.error("You don't have permission to create transfers");
+      return;
+    }
+
     if (!validateStep1() || !validateStep2() || !validateStep3()) return;
 
     setSubmitting(true);
@@ -1184,7 +1215,7 @@ export default function WarehouseTransferCreatePage() {
 
                     <Button
                       onClick={() => setConfirmOpen(true)}
-                      disabled={submitting}
+                      disabled={!canCreate || submitting}
                       className="bg-slate-900 text-white hover:bg-slate-800"
                     >
                       <Check className="mr-2 h-4 w-4" />
@@ -1334,7 +1365,7 @@ export default function WarehouseTransferCreatePage() {
                 <Button variant="outline" onClick={() => setConfirmOpen(false)}>
                   Back
                 </Button>
-                <Button onClick={submitTransfer} disabled={submitting}>
+                <Button onClick={submitTransfer} disabled={!canCreate || submitting}>
                   <Check className="mr-2 h-4 w-4" />
                   {submitting ? "Creating..." : "Confirm & Create"}
                 </Button>

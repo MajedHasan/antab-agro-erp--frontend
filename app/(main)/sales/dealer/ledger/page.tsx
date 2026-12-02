@@ -39,6 +39,10 @@ import {
 } from "@/components/ui/command";
 import GlobalPrintButton from "@/components/common/print/GlobalPrintButton";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* --------------------------- Types --------------------------- */
 type DealerOption = { value: string; label: string; description?: string };
 type CommissionDirection = "ADD" | "DEDUCT";
@@ -801,8 +805,22 @@ function buildDetailedPrintHtml(data: LedgerData): string {
 </div>`;
 }
 
-/* --------------------------- Page --------------------------- */
+/* --------------------------- Page (Protected) --------------------------- */
 export default function DealerLedgerPage() {
+  return (
+    <Protected permissions={PERMISSIONS.dealerledger.view}>
+      <DealerLedgerPageInner />
+    </Protected>
+  );
+}
+
+/* --------------------------- Inner --------------------------- */
+function DealerLedgerPageInner() {
+  const hasAccess = usePermissionCheck();
+  // Reserved for future component-level checks (e.g. read-only mode).
+  // Currently the ledger page is entirely read-only and gated at the page level.
+  void hasAccess;
+
   const [selectedDealer, setSelectedDealer] = useState<DealerOption | null>(
     null,
   );

@@ -24,6 +24,10 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type Zone = { _id: string; name: string };
 type RegionObj = { _id: string; name: string; zone: string };
 type Region = string | RegionObj;
@@ -42,7 +46,29 @@ function getId(v?: string | { _id: string } | null) {
   return (v as any)._id;
 }
 
+/* ---------------- Page (Protected) ---------------- */
 export default function AreasPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.area.view,
+        PERMISSIONS.area.create,
+        PERMISSIONS.area.edit,
+        PERMISSIONS.area.delete,
+      ]}
+    >
+      <AreasPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function AreasPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.area.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.area.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.area.delete });
+
   const [zones, setZones] = useState<Zone[]>([]);
   const [tableRegions, setTableRegions] = useState<RegionObj[]>([]);
   const [modalRegions, setModalRegions] = useState<RegionObj[]>([]);
@@ -252,6 +278,16 @@ export default function AreasPage() {
   const onSubmit = async (ev?: React.FormEvent) => {
     ev?.preventDefault();
 
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit areas");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create areas");
+      }
+    }
+
     if (!selectedModalZone || selectedModalZone === NONE)
       return toast.error("Zone required");
 
@@ -400,10 +436,12 @@ export default function AreasPage() {
             </SelectContent>
           </Select>
 
-          <Button onClick={onCreate}>
-            <Plus className="w-4 h-4 mr-2" />
-            New Area
-          </Button>
+          {canCreate && (
+            <Button onClick={onCreate}>
+              <Plus className="w-4 h-4 mr-2" />
+              New Area
+            </Button>
+          )}
         </div>
       </div>
 
@@ -434,20 +472,24 @@ export default function AreasPage() {
                     <TableCell>{a.description}</TableCell>
                     <TableCell>
                       <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onEdit(a)}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => onDelete(a._id)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        {canEdit && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => onEdit(a)}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => onDelete(a._id)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

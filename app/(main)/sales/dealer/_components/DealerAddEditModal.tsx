@@ -10,6 +10,9 @@ import {
 } from "@/components/ui/select";
 import React from "react";
 
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /**
  * Redesigned DealerAddEditModal
  * - Keeps all original behaviors and props unchanged
@@ -50,6 +53,11 @@ const DealerAddEditModal = ({
   addOptionalFiles,
   removeOptionalAttachment,
 }) => {
+  const hasAccess = usePermissionCheck();
+  const canWrite = editing
+    ? hasAccess({ permissions: PERMISSIONS.dealer.edit })
+    : hasAccess({ permissions: PERMISSIONS.dealer.create });
+
   // Helpers
   const getPreviewUrl = (value) => {
     if (!value) return "";
@@ -510,20 +518,22 @@ const DealerAddEditModal = ({
                         </div>
 
                         <div className="flex items-center gap-3">
-                          <label className="inline-flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="file"
-                              accept="image/*,application/pdf"
-                              onChange={async (e) => {
-                                const f = e.target.files?.[0];
-                                if (f) await setRequiredAttachment(it.key, f);
-                              }}
-                              className="hidden"
-                            />
-                            <div className="px-3 py-2 rounded-md bg-white border text-sm hover:opacity-90 transition">
-                              + Upload
-                            </div>
-                          </label>
+                          {canWrite && (
+                            <label className="inline-flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="file"
+                                accept="image/*,application/pdf"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) await setRequiredAttachment(it.key, f);
+                                }}
+                                className="hidden"
+                              />
+                              <div className="px-3 py-2 rounded-md bg-white border text-sm hover:opacity-90 transition">
+                                + Upload
+                              </div>
+                            </label>
+                          )}
 
                           {preview ? (
                             <div className="flex items-center gap-2">
@@ -546,16 +556,18 @@ const DealerAddEditModal = ({
                                 </div>
                               )}
 
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="destructive"
-                                onClick={async () => {
-                                  await setRequiredAttachment(it.key, null);
-                                }}
-                              >
-                                Remove
-                              </Button>
+                              {canWrite && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="destructive"
+                                  onClick={async () => {
+                                    await setRequiredAttachment(it.key, null);
+                                  }}
+                                >
+                                  Remove
+                                </Button>
+                              )}
                             </div>
                           ) : (
                             <div className="text-sm text-muted-foreground">
@@ -581,16 +593,18 @@ const DealerAddEditModal = ({
                     </div>
                   </div>
 
-                  <div className="mb-3">
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      multiple
-                      onChange={(e) =>
-                        addOptionalFiles("agreements", e.target.files)
-                      }
-                    />
-                  </div>
+                  {canWrite && (
+                    <div className="mb-3">
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        multiple
+                        onChange={(e) =>
+                          addOptionalFiles("agreements", e.target.files)
+                        }
+                      />
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap gap-3">
                     {(form.attachments?.optional?.agreements || []).map(
@@ -621,17 +635,19 @@ const DealerAddEditModal = ({
                               )}
                             </div>
 
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="destructive"
-                              className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition"
-                              onClick={() =>
-                                removeOptionalAttachment("agreements", idx)
-                              }
-                            >
-                              ✕
-                            </Button>
+                            {canWrite && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="destructive"
+                                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition"
+                                onClick={() =>
+                                  removeOptionalAttachment("agreements", idx)
+                                }
+                              >
+                                ✕
+                              </Button>
+                            )}
                           </div>
                         );
                       },
@@ -653,16 +669,18 @@ const DealerAddEditModal = ({
                     </div>
                   </div>
 
-                  <div className="mb-3">
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      multiple
-                      onChange={(e) =>
-                        addOptionalFiles("others", e.target.files)
-                      }
-                    />
-                  </div>
+                  {canWrite && (
+                    <div className="mb-3">
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        multiple
+                        onChange={(e) =>
+                          addOptionalFiles("others", e.target.files)
+                        }
+                      />
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap gap-3">
                     {(form.attachments?.optional?.others || []).map(
@@ -693,17 +711,19 @@ const DealerAddEditModal = ({
                               )}
                             </div>
 
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="destructive"
-                              className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition"
-                              onClick={() =>
-                                removeOptionalAttachment("others", idx)
-                              }
-                            >
-                              ✕
-                            </Button>
+                            {canWrite && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="destructive"
+                                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition"
+                                onClick={() =>
+                                  removeOptionalAttachment("others", idx)
+                                }
+                              >
+                                ✕
+                              </Button>
+                            )}
                           </div>
                         );
                       },
@@ -733,7 +753,9 @@ const DealerAddEditModal = ({
             >
               Cancel
             </Button>
-            <Button type="submit">{editing ? "Save" : "Create"}</Button>
+            <Button type="submit" disabled={!canWrite}>
+              {editing ? "Save" : "Create"}
+            </Button>
           </div>
         </form>
       </DialogContent>

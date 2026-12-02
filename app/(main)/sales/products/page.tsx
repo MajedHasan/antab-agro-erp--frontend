@@ -48,6 +48,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* ---------- Types ---------- */
 type Product = {
   _id?: string;
@@ -190,7 +194,29 @@ function safeNumber(v: any) {
 
 const UNIT_OPTIONS = ["pcs", "kg", "g", "ltr", "ml"];
 
+/* ---------------- Page (Protected) ---------------- */
 export default function WarehouseProductsPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.products.view,
+        PERMISSIONS.products.create,
+        PERMISSIONS.products.edit,
+        PERMISSIONS.products.delete,
+      ]}
+    >
+      <WarehouseProductsPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function WarehouseProductsPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.products.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.products.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.products.delete });
+
   /* ---- list state ---- */
   const [items, setItems] = useState<Product[]>([]);
   const [page, setPage] = useState(1);
@@ -389,6 +415,17 @@ export default function WarehouseProductsPage() {
 
   async function submitForm(e?: React.FormEvent) {
     e?.preventDefault();
+
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit products");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create products");
+      }
+    }
+
     if (!form.name?.trim()) return toast.error("Name required");
     if (!form.sku?.trim()) return toast.error("SKU required");
     try {
@@ -472,6 +509,11 @@ export default function WarehouseProductsPage() {
 
   async function submitAdjust(e?: React.FormEvent) {
     e?.preventDefault();
+
+    if (!canEdit) {
+      return toast.error("You don't have permission to adjust stock");
+    }
+
     const rec = adjustRecord as Partial<ProductStock> & { amount?: number };
     if (!rec.productId || !rec.warehouseId)
       return toast.error("Product and warehouse required");
@@ -534,12 +576,14 @@ export default function WarehouseProductsPage() {
               className="pl-9 rounded-xl border-slate-200 focus:border-teal-400 w-64"
             />
           </div>
-          <Button
-            onClick={openCreate}
-            className="gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white shadow-md"
-          >
-            <Plus className="w-4 h-4" /> New
-          </Button>
+          {canCreate && (
+            <Button
+              onClick={openCreate}
+              className="gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white shadow-md"
+            >
+              <Plus className="w-4 h-4" /> New
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={exportCSV}
@@ -671,8 +715,9 @@ export default function WarehouseProductsPage() {
                   </TableCell>
                   <TableCell>
                     <button
-                      onClick={() => toggleStatus(p)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${p.status === "Active" ? "bg-teal-500" : "bg-gray-300"}`}
+                      onClick={() => canEdit && toggleStatus(p)}
+                      disabled={!canEdit}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${p.status === "Active" ? "bg-teal-500" : "bg-gray-300"} ${!canEdit ? "cursor-not-allowed opacity-60" : ""}`}
                     >
                       <span
                         className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${p.status === "Active" ? "translate-x-6" : "translate-x-1"}`}
@@ -681,28 +726,34 @@ export default function WarehouseProductsPage() {
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEdit(p)}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => removeItem(p._id)}
-                      >
-                        <Trash2 className="w-4 h-4 text-rose-500" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openAdjust(undefined, p)}
-                        className="border-teal-200 text-teal-700 hover:bg-teal-50"
-                      >
-                        <Plus className="w-3 h-3 mr-1" /> Stock
-                      </Button>
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openEdit(p)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => removeItem(p._id)}
+                        >
+                          <Trash2 className="w-4 h-4 text-rose-500" />
+                        </Button>
+                      )}
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openAdjust(undefined, p)}
+                          className="border-teal-200 text-teal-700 hover:bg-teal-50"
+                        >
+                          <Plus className="w-3 h-3 mr-1" /> Stock
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -928,13 +979,15 @@ export default function WarehouseProductsPage() {
                   Warehouse stock distribution & detailed activity
                 </p>
               </div>
-              <Button
-                size="sm"
-                onClick={() => openAdjust(undefined, selectedProduct!)}
-                className="bg-teal-600 hover:bg-teal-700"
-              >
-                <Plus className="w-4 h-4 mr-1" /> Add Stock
-              </Button>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  onClick={() => openAdjust(undefined, selectedProduct!)}
+                  className="bg-teal-600 hover:bg-teal-700"
+                >
+                  <Plus className="w-4 h-4 mr-1" /> Add Stock
+                </Button>
+              )}
             </div>
 
             {/* Quick Stats for this product */}
@@ -1052,13 +1105,15 @@ export default function WarehouseProductsPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openAdjust(s, selectedProduct!)}
-                            >
-                              Adjust
-                            </Button>
+                            {canEdit && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => openAdjust(s, selectedProduct!)}
+                              >
+                                Adjust
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant={isSelected ? "default" : "outline"}

@@ -16,13 +16,39 @@ import { Trash2, Edit, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type Zone = {
   _id?: string;
   name: string;
   description?: string;
 };
 
+/* ---------------- Page (Protected) ---------------- */
 export default function ZonesPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.zone.view,
+        PERMISSIONS.zone.create,
+        PERMISSIONS.zone.edit,
+        PERMISSIONS.zone.delete,
+      ]}
+    >
+      <ZonesPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function ZonesPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.zone.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.zone.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.zone.delete });
+
   const [zones, setZones] = useState<Zone[]>([]);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(15);
@@ -68,6 +94,17 @@ export default function ZonesPage() {
 
   const onSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit zones");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create zones");
+      }
+    }
+
     try {
       if (!form.name.trim()) return toast.error("Name required");
       if (editing?._id) {
@@ -136,10 +173,12 @@ export default function ZonesPage() {
             />
           </div>
 
-          <Button onClick={onOpenCreate} className="flex items-center gap-2">
-            <Plus className="w-4 h-4" />
-            New Zone
-          </Button>
+          {canCreate && (
+            <Button onClick={onOpenCreate} className="flex items-center gap-2">
+              <Plus className="w-4 h-4" />
+              New Zone
+            </Button>
+          )}
 
           <Button variant="secondary" onClick={exportCSV}>
             Export CSV
@@ -166,20 +205,24 @@ export default function ZonesPage() {
                   <TableCell>{z.description}</TableCell>
                   <TableCell>
                     <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onEdit(z)}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => onDelete(z._id)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onEdit(z)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => onDelete(z._id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

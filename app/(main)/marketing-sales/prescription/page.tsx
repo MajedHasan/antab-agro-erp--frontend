@@ -32,6 +32,8 @@ import {
   Bug,
   FlaskConical,
   Droplets,
+  X,
+  Plus,
 } from "lucide-react";
 
 type User = {
@@ -47,15 +49,24 @@ type Prescription = {
   title: "MR" | "MS";
   farmerName: string;
   farmerMobile: string;
+  cropId: string;
   cropName: string;
+  pestTypeId: string;
   pestTypeName: string;
+  solutionId: string;
   solutionName: string;
+  doseId: string;
   doseName: string;
   previewMessageBn: string;
   smsStatus: "pending" | "sent" | "failed";
   createdBy?: User | null;
   createdAt?: string;
   updatedAt?: string;
+};
+
+type MarketingItem = {
+  _id: string;
+  name: string;
 };
 
 const SMS_STATUS_STYLES: Record<string, string> = {
@@ -66,14 +77,10 @@ const SMS_STATUS_STYLES: Record<string, string> = {
 
 function smsLabel(status: Prescription["smsStatus"]) {
   switch (status) {
-    case "pending":
-      return "Pending";
-    case "sent":
-      return "Sent";
-    case "failed":
-      return "Failed";
-    default:
-      return status;
+    case "pending": return "Pending";
+    case "sent": return "Sent";
+    case "failed": return "Failed";
+    default: return status;
   }
 }
 
@@ -107,10 +114,13 @@ export default function PrescriptionListPage() {
   const [createdBy, setCreatedBy] = useState<string>("ALL");
 
   const [farmerMobile, setFarmerMobile] = useState("");
-  const [cropName, setCropName] = useState("");
-  const [pestTypeName, setPestTypeName] = useState("");
-  const [solutionName, setSolutionName] = useState("");
-  const [doseName, setDoseName] = useState("");
+  const [cropId, setCropId] = useState("");
+  const [pestTypeId, setPestTypeId] = useState("");
+  const [solutionId, setSolutionId] = useState("");
+
+  const [crops, setCrops] = useState<MarketingItem[]>([]);
+  const [pestTypes, setPestTypes] = useState<MarketingItem[]>([]);
+  const [solutions, setSolutions] = useState<MarketingItem[]>([]);
 
   useEffect(() => {
     loadPrescriptions();
@@ -122,10 +132,9 @@ export default function PrescriptionListPage() {
     title,
     createdBy,
     farmerMobile,
-    cropName,
-    pestTypeName,
-    solutionName,
-    doseName,
+    cropId,
+    pestTypeId,
+    solutionId,
   ]);
 
   useEffect(() => {
@@ -136,11 +145,29 @@ export default function PrescriptionListPage() {
     title,
     createdBy,
     farmerMobile,
-    cropName,
-    pestTypeName,
-    solutionName,
-    doseName,
+    cropId,
+    pestTypeId,
+    solutionId,
   ]);
+
+  useEffect(() => {
+    loadMarketingData();
+  }, []);
+
+  async function loadMarketingData() {
+    try {
+      const [cropRes, pestRes, solRes] = await Promise.all([
+        api.get("/marketing/crops", { params: { limit: 100, status: "active", sort: "name" } }),
+        api.get("/marketing/pest-types", { params: { limit: 100, status: "active", sort: "name" } }),
+        api.get("/marketing/solutions", { params: { limit: 100, status: "active", sort: "name" } }),
+      ]);
+      setCrops(cropRes.data.data || []);
+      setPestTypes(pestRes.data.data || []);
+      setSolutions(solRes.data.data || []);
+    } catch (err) {
+      console.error("Failed to load marketing data:", err);
+    }
+  }
 
   async function loadPrescriptions() {
     try {
@@ -154,12 +181,11 @@ export default function PrescriptionListPage() {
       if (q.trim()) params.q = q.trim();
       if (smsStatus !== "ALL") params.smsStatus = smsStatus;
       if (title !== "ALL") params.title = title;
-      if (createdBy !== "ALL") params.createdBy = createdBy;
+      if (createdBy !== "ALL") params.createdBy = createdBy === "me" ? "current" : createdBy;
       if (farmerMobile.trim()) params.farmerMobile = farmerMobile.trim();
-      if (cropName.trim()) params.cropName = cropName.trim();
-      if (pestTypeName.trim()) params.pestTypeName = pestTypeName.trim();
-      if (solutionName.trim()) params.solutionName = solutionName.trim();
-      if (doseName.trim()) params.doseName = doseName.trim();
+      if (cropId && cropId !== "all") params.cropId = cropId;
+      if (pestTypeId && pestTypeId !== "all") params.pestTypeId = pestTypeId;
+      if (solutionId && solutionId !== "all") params.solutionId = solutionId;
 
       const res = await api.get("/prescriptions", { params });
 
@@ -195,7 +221,7 @@ export default function PrescriptionListPage() {
   }, [prescriptions]);
 
   function openPrescription(id: string) {
-    router.push(`/sales/prescriptions/${id}`);
+    router.push(`/marketing-sales/prescription/${id}`);
   }
 
   function resetFilters() {
@@ -204,10 +230,9 @@ export default function PrescriptionListPage() {
     setTitle("ALL");
     setCreatedBy("ALL");
     setFarmerMobile("");
-    setCropName("");
-    setPestTypeName("");
-    setSolutionName("");
-    setDoseName("");
+    setCropId("");
+    setPestTypeId("");
+    setSolutionId("");
     setPage(1);
   }
 
@@ -245,12 +270,12 @@ export default function PrescriptionListPage() {
                 <RefreshCw className="mr-2 h-4 w-4" />
                 Refresh
               </Button>
-              {/* <Button
-                onClick={() => router.push("/sales/prescriptions/create")}
-                className="bg-white text-emerald-900 hover:bg-emerald-100"
-              >
-                + Create Prescription
-              </Button> */}
+              <Button asChild>
+                <a href="/marketing-sales/prescription/new">
+                  <Plus className="mr-2 h-4 w-4" />
+                  New Prescription
+                </a>
+              </Button>
             </div>
           </div>
         </div>
@@ -263,9 +288,7 @@ export default function PrescriptionListPage() {
                 <FileText className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm text-muted-foreground">
-                  Shown on page
-                </div>
+                <div className="text-sm text-muted-foreground">Shown on page</div>
                 <div className="text-2xl font-bold">{summary.totalItems}</div>
               </div>
             </CardContent>
@@ -318,7 +341,7 @@ export default function PrescriptionListPage() {
           </CardHeader>
 
           <CardContent className="space-y-5">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-7">
               <div className="xl:col-span-2">
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Search
@@ -401,60 +424,51 @@ export default function PrescriptionListPage() {
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Crop
                 </label>
-                <div className="relative">
-                  <Wheat className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    className="pl-9"
-                    placeholder="Crop name"
-                    value={cropName}
-                    onChange={(e) => setCropName(e.target.value)}
-                  />
-                </div>
+                <Select value={cropId} onValueChange={setCropId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All crops" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All crops</SelectItem>
+                    {crops.map((c) => (
+                      <SelectItem key={c._id} value={c._id}>{c.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Pest type
                 </label>
-                <div className="relative">
-                  <Bug className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    className="pl-9"
-                    placeholder="Pest type"
-                    value={pestTypeName}
-                    onChange={(e) => setPestTypeName(e.target.value)}
-                  />
-                </div>
+                <Select value={pestTypeId} onValueChange={setPestTypeId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All pests" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All pests</SelectItem>
+                    {pestTypes.map((p) => (
+                      <SelectItem key={p._id} value={p._id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Solution
                 </label>
-                <div className="relative">
-                  <FlaskConical className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    className="pl-9"
-                    placeholder="Solution name"
-                    value={solutionName}
-                    onChange={(e) => setSolutionName(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                  Dose
-                </label>
-                <div className="relative">
-                  <Droplets className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    className="pl-9"
-                    placeholder="Dose name"
-                    value={doseName}
-                    onChange={(e) => setDoseName(e.target.value)}
-                  />
-                </div>
+                <Select value={solutionId} onValueChange={setSolutionId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All solutions" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All solutions</SelectItem>
+                    {solutions.map((s) => (
+                      <SelectItem key={s._id} value={s._id}>{s.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
@@ -464,6 +478,7 @@ export default function PrescriptionListPage() {
                 solution, dose, and SMS delivery status.
               </div>
               <Button variant="outline" onClick={resetFilters}>
+                <X className="mr-1.5 h-3.5 w-3.5" />
                 Reset filters
               </Button>
             </div>
@@ -511,9 +526,7 @@ export default function PrescriptionListPage() {
                             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
                               <FileText className="h-6 w-6 text-slate-500" />
                             </div>
-                            <h3 className="text-lg font-semibold">
-                              No prescriptions found
-                            </h3>
+                            <h3 className="text-lg font-semibold">No prescriptions found</h3>
                             <p className="mt-2 text-sm text-muted-foreground">
                               No records match your current filters.
                             </p>
@@ -521,13 +534,11 @@ export default function PrescriptionListPage() {
                               <Button variant="outline" onClick={resetFilters}>
                                 Clear filters
                               </Button>
-                              {/* <Button
-                                onClick={() =>
-                                  router.push("/sales/prescriptions/create")
-                                }
-                              >
-                                Create prescription
-                              </Button> */}
+                              <Button asChild>
+                                <a href="/marketing-sales/prescription/new">
+                                  Create prescription
+                                </a>
+                              </Button>
                             </div>
                           </div>
                         </td>
@@ -540,15 +551,9 @@ export default function PrescriptionListPage() {
                         >
                           <td className="px-4 py-4">
                             <div className="space-y-1">
-                              <div className="font-semibold text-slate-900">
-                                {p.farmerName}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {titleLabel(p.title)}
-                              </div>
-                              <div className="text-xs text-slate-600">
-                                {p.farmerMobile}
-                              </div>
+                              <div className="font-semibold text-slate-900">{p.farmerName}</div>
+                              <div className="text-xs text-muted-foreground">{titleLabel(p.title)}</div>
+                              <div className="text-xs text-slate-600">{p.farmerMobile}</div>
                             </div>
                           </td>
 
@@ -556,36 +561,26 @@ export default function PrescriptionListPage() {
                             <div className="space-y-2 text-sm">
                               <div className="flex items-center gap-2">
                                 <Wheat className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium">
-                                  {p.cropName}
-                                </span>
+                                <span className="font-medium">{p.cropName}</span>
                               </div>
                               <div className="flex items-center gap-2">
                                 <Bug className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium">
-                                  {p.pestTypeName}
-                                </span>
+                                <span className="font-medium">{p.pestTypeName}</span>
                               </div>
                               <div className="flex items-center gap-2">
                                 <FlaskConical className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium">
-                                  {p.solutionName}
-                                </span>
+                                <span className="font-medium">{p.solutionName}</span>
                               </div>
                               <div className="flex items-center gap-2">
                                 <Droplets className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium">
-                                  {p.doseName}
-                                </span>
+                                <span className="font-medium">{p.doseName}</span>
                               </div>
                             </div>
                           </td>
 
                           <td className="px-4 py-4">
                             <div className="max-w-sm space-y-2">
-                              <div className="text-xs text-muted-foreground">
-                                Bengali preview
-                              </div>
+                              <div className="text-xs text-muted-foreground">Bengali preview</div>
                               <div className="rounded-xl border bg-slate-50 p-3 text-sm leading-6 text-slate-700">
                                 {truncate(p.previewMessageBn, 120)}
                               </div>
@@ -607,9 +602,7 @@ export default function PrescriptionListPage() {
                           <td className="px-4 py-4">
                             <div className="flex items-center gap-2 text-sm">
                               <UserRound className="h-4 w-4 text-muted-foreground" />
-                              <span className="font-medium">
-                                {creatorLabel(p.createdBy)}
-                              </span>
+                              <span className="font-medium">{creatorLabel(p.createdBy)}</span>
                             </div>
                           </td>
 
@@ -648,8 +641,7 @@ export default function PrescriptionListPage() {
 
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="text-sm text-muted-foreground">
-                Total records:{" "}
-                <strong className="text-slate-900">{total}</strong>
+                Total records: <strong className="text-slate-900">{total}</strong>
               </div>
 
               <div className="flex items-center gap-2">

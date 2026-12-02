@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FileText, Printer, X } from "lucide-react";
 
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type Props = {
   transfer: any;
   onSnapshotReady?: (updated: any) => void;
@@ -39,8 +42,12 @@ export default function TransferPrintTools({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const hasAccess = usePermissionCheck();
 
   if (!transfer) return null;
+  if (!hasAccess({ permissions: PERMISSIONS.warehousetransfer.view })) {
+    return null;
+  }
 
   // ✅ SINGLE SOURCE OF TRUTH
   const snapshot = transfer.printSnapshot;

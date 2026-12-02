@@ -50,6 +50,7 @@ import {
 
 import Protected from "@/components/auth/Protected";
 import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
 
 /* ---------------- Types ---------------- */
 type InvoicePayment = {
@@ -249,10 +250,10 @@ export default function SalesInvoicesPage() {
   return (
     <Protected
       permissions={[
-        "sales.view",
-        "sales.create",
-        "sales.edit",
-        "sales.delete",
+        PERMISSIONS.sales.view,
+        PERMISSIONS.sales.create,
+        PERMISSIONS.sales.edit,
+        PERMISSIONS.sales.delete,
       ]}
     >
       <SalesInvoicesPageInner />
@@ -265,7 +266,7 @@ function SalesInvoicesPageInner() {
   const { format } = useClientDateFormatter();
   const currentUser = useSelector((s: RootState) => s.user.currentUser);
   const hasAccess = usePermissionCheck();
-  const canEdit = hasAccess({ permissions: "sales.edit" });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.sales.edit });
 
   /* list state */
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);

@@ -2,6 +2,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import React from "react";
 
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /**
  * DealerViewModal (improved + safe)
  *
@@ -24,6 +27,9 @@ const DealerViewModal = ({
   getName,
   filePreview,
 }) => {
+  const hasAccess = usePermissionCheck();
+  const canView = hasAccess({ permissions: PERMISSIONS.dealer.view });
+
   // Safely extract a preview URL string from a media-like value (string id/path or full media object)
   const getPreviewUrl = (v) => {
     if (!v) return "";
@@ -64,6 +70,8 @@ const DealerViewModal = ({
     const url = String(v ?? "").toLowerCase();
     return url.endsWith(".pdf");
   };
+
+  if (!canView) return null;
 
   return (
     <Dialog open={!!viewing} onOpenChange={() => setViewing(null)}>

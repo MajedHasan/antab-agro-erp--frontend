@@ -28,6 +28,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 function Avatar({ name, img }: { name: string; img?: string }) {
   const safeName = name || "User";
   const initials = safeName
@@ -198,7 +202,29 @@ function addressSummary(address?: WarehouseAddress) {
   return { zone, region, areas: areas || "-", territories: territories || "-" };
 }
 
+/* ---------------- Page (Protected) ---------------- */
 export default function WarehousesPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.warehouse.view,
+        PERMISSIONS.warehouse.create,
+        PERMISSIONS.warehouse.edit,
+        PERMISSIONS.warehouse.delete,
+      ]}
+    >
+      <WarehousesPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function WarehousesPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.warehouse.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.warehouse.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.warehouse.delete });
+
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(15);
@@ -377,6 +403,16 @@ export default function WarehousesPage() {
 
   const onSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit warehouses");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create warehouses");
+      }
+    }
 
     if (!form.name.trim()) return toast.error("Name required");
     if (!form.code.trim()) return toast.error("Code required");
@@ -629,10 +665,12 @@ export default function WarehousesPage() {
             Refresh
           </Button>
 
-          <Button onClick={onOpenCreate} className="flex items-center gap-2">
-            <Plus className="w-4 h-4" />
-            New Warehouse
-          </Button>
+          {canCreate && (
+            <Button onClick={onOpenCreate} className="flex items-center gap-2">
+              <Plus className="w-4 h-4" />
+              New Warehouse
+            </Button>
+          )}
 
           <Button variant="secondary" onClick={exportCSV}>
             Export CSV
@@ -742,14 +780,16 @@ export default function WarehousesPage() {
                               </button>
                             )}
 
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openAssignedModal(w)}
-                              className="ml-2"
-                            >
-                              <User className="w-4 h-4" />
-                            </Button>
+                            {canEdit && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => openAssignedModal(w)}
+                                className="ml-2"
+                              >
+                                <User className="w-4 h-4" />
+                              </Button>
+                            )}
                           </>
                         ) : (
                           <div className="text-xs text-muted-foreground">
@@ -762,46 +802,52 @@ export default function WarehousesPage() {
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <StatusBadge status={w.status} />
-                        <button
-                          onClick={() => toggleStatus(w)}
-                          className="ml-1 inline-flex items-center gap-2 px-2 py-1 rounded-md border text-sm"
-                          title={
-                            w.status === "Active" ? "Deactivate" : "Activate"
-                          }
-                        >
-                          <span
-                            className={`w-6 h-3 rounded-full inline-block relative ${
-                              w.status === "Active"
-                                ? "bg-green-400"
-                                : "bg-gray-300"
-                            }`}
+                        {canEdit && (
+                          <button
+                            onClick={() => toggleStatus(w)}
+                            className="ml-1 inline-flex items-center gap-2 px-2 py-1 rounded-md border text-sm"
+                            title={
+                              w.status === "Active" ? "Deactivate" : "Activate"
+                            }
                           >
                             <span
-                              className={`absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-white shadow transform ${
-                                w.status === "Active" ? "translate-x-3" : ""
+                              className={`w-6 h-3 rounded-full inline-block relative ${
+                                w.status === "Active"
+                                  ? "bg-green-400"
+                                  : "bg-gray-300"
                               }`}
-                            />
-                          </span>
-                        </button>
+                            >
+                              <span
+                                className={`absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-white shadow transform ${
+                                  w.status === "Active" ? "translate-x-3" : ""
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </TableCell>
 
                     <TableCell>
                       <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onEdit(w)}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => onDelete(w._id)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        {canEdit && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => onEdit(w)}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => onDelete(w._id)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -1074,16 +1120,18 @@ export default function WarehousesPage() {
                           </div>
                         </div>
 
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() =>
-                            selectedWarehouse?._id &&
-                            removeAssignedUser(selectedWarehouse._id, u._id)
-                          }
-                        >
-                          Remove
-                        </Button>
+                        {canEdit && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() =>
+                              selectedWarehouse?._id &&
+                              removeAssignedUser(selectedWarehouse._id, u._id)
+                            }
+                          >
+                            Remove
+                          </Button>
+                        )}
                       </div>
                     ))
                   )}
@@ -1138,14 +1186,16 @@ export default function WarehousesPage() {
                     )}
                   </div>
 
-                  <div className="flex justify-end">
-                    <Button
-                      onClick={assignSelectedUsers}
-                      disabled={assignSaving || selectedUserIds.length === 0}
-                    >
-                      {assignSaving ? "Assigning..." : "Assign selected users"}
-                    </Button>
-                  </div>
+                  {canEdit && (
+                    <div className="flex justify-end">
+                      <Button
+                        onClick={assignSelectedUsers}
+                        disabled={assignSaving || selectedUserIds.length === 0}
+                      >
+                        {assignSaving ? "Assigning..." : "Assign selected users"}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

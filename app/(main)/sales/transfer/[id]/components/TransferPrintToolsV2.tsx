@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FileText, Printer, X, Loader2 } from "lucide-react";
 
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type TransferPrintToolsProps = {
   transfer: any;
   onSnapshotReady?: (updatedTransfer: any) => void;
@@ -83,6 +86,7 @@ export default function TransferPrintTools({
   const [open, setOpen] = useState(false);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const hasAccess = usePermissionCheck();
 
   const snapshot = transfer?.printSnapshot || null;
 
@@ -145,8 +149,8 @@ export default function TransferPrintTools({
     const senderName = snap?.sender?.name || getName(updated?.sender);
     const receiverName = snap?.receiver?.name || getName(updated?.receiver);
 
-    const items = (snap?.items?.length ? snap.items : updated?.items || []).map(
-      (item: any, idx: number) => {
+    const items = (snap?.items?.length ? snap.items : updated?.items || [])
+      .map((item: any, idx: number) => {
         const name = getItemName(item);
         const sku = getItemSku(item);
         const qty = Number(
@@ -167,8 +171,8 @@ export default function TransferPrintTools({
             <td class="num">${currency(lineTotal)}</td>
           </tr>
         `;
-      },
-    );
+      })
+      .join("");
 
     const logs = (updated?.approvalLogs || [])
       .slice()
@@ -511,26 +515,6 @@ export default function TransferPrintTools({
 </html>`;
   }
 
-  async function ensureSnapshot() {
-    if (!transfer?._id) {
-      throw new Error("Transfer not available");
-    }
-
-    if (transfer.printSnapshot) {
-      return transfer;
-    }
-
-    setLoadingSnapshot(true);
-    try {
-      const res = await api.post(`/transfers/${transfer._id}/print-snapshot`);
-      const updated = res.data?.data;
-      onSnapshotReady?.(updated);
-      return updated;
-    } finally {
-      setLoadingSnapshot(false);
-    }
-  }
-
   async function handlePreview() {
     try {
       const updated = await ensureSnapshot();
@@ -605,6 +589,9 @@ export default function TransferPrintTools({
   }
 
   if (!transfer) return null;
+  if (!hasAccess({ permissions: PERMISSIONS.warehousetransfer.view })) {
+    return null;
+  }
 
   const previewSheet = (
     <div className="mx-auto w-full max-w-[210mm] bg-white text-black shadow-2xl">

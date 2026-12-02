@@ -27,6 +27,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* ---------- types ---------- */
 type PromotionType =
   | "BUY_X_GET_Y"
@@ -241,8 +245,29 @@ function ProductAutocomplete({
   );
 }
 
-/* ---------- Page component ---------- */
+/* ---------------- Page (Protected) ---------------- */
 export default function ProductPromotionsPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.productpromotion.view,
+        PERMISSIONS.productpromotion.create,
+        PERMISSIONS.productpromotion.edit,
+        PERMISSIONS.productpromotion.delete,
+      ]}
+    >
+      <ProductPromotionsPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function ProductPromotionsPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.productpromotion.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.productpromotion.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.productpromotion.delete });
+
   /* list state & filters */
   const [items, setItems] = useState<Promotion[]>([]);
   const [page, setPage] = useState(1);
@@ -492,6 +517,17 @@ export default function ProductPromotionsPage() {
   /* ---------- submit ---------- */
   async function submitForm(e?: React.FormEvent) {
     e?.preventDefault();
+
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit promotions");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create promotions");
+      }
+    }
+
     if (!form.name?.trim()) return toast.error("Name required");
     if (!form.promotionType) return toast.error("Promotion type required");
 
@@ -548,6 +584,9 @@ export default function ProductPromotionsPage() {
   /* ---------- delete / toggle ---------- */
   async function removeItem(id?: string) {
     if (!id) return;
+    if (!canDelete) {
+      return toast.error("You don't have permission to delete promotions");
+    }
     if (!confirm("Delete promotion?")) return;
     try {
       await api.delete(`/promotions/${id}`);
@@ -561,6 +600,9 @@ export default function ProductPromotionsPage() {
 
   async function toggleStatus(item: Promotion) {
     if (!item._id) return;
+    if (!canEdit) {
+      return toast.error("You don't have permission to change promotion status");
+    }
     try {
       const newStatus = item.status === "Active" ? "Paused" : "Active";
       await api.put(`/promotions/${item._id}`, { status: newStatus });
@@ -640,9 +682,11 @@ export default function ProductPromotionsPage() {
             />
           </div>
 
-          <Button onClick={openCreate} className="flex items-center gap-2">
-            <Plus className="w-4 h-4" /> New
-          </Button>
+          {canCreate && (
+            <Button onClick={openCreate} className="flex items-center gap-2">
+              <Plus className="w-4 h-4" /> New
+            </Button>
+          )}
 
           <Button variant="secondary" onClick={exportCSV}>
             Export
@@ -800,27 +844,33 @@ export default function ProductPromotionsPage() {
 
                   <TableCell>
                     <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEdit(p)}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => removeItem(p._id)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => toggleStatus(p)}
-                      >
-                        {p.status === "Active" ? "Pause" : "Activate"}
-                      </Button>
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openEdit(p)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => removeItem(p._id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      )}
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => toggleStatus(p)}
+                        >
+                          {p.status === "Active" ? "Pause" : "Activate"}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="ghost"

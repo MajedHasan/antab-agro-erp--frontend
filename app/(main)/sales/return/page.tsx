@@ -45,6 +45,10 @@ import {
 } from "@/components/ui/command";
 import { Check, ChevronsUpDown } from "lucide-react";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 import {
   formatDate,
   getInvoiceCount,
@@ -387,9 +391,28 @@ function ReturnRowDetails({ doc }: { doc: SalesReturnListItem }) {
   );
 }
 
-/* ===================== Main Page ===================== */
+/* ---------------- Page (Protected) ---------------- */
 export default function SalesReturnListPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.return.view,
+        PERMISSIONS.return.create,
+        PERMISSIONS.return.edit,
+        PERMISSIONS.return.delete,
+      ]}
+    >
+      <SalesReturnListPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function SalesReturnListPageInner() {
   const router = useRouter();
+
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.return.create });
 
   const [items, setItems] = useState<SalesReturnListItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -567,15 +590,17 @@ export default function SalesReturnListPage() {
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
               />
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => router.push("/sales/return/create")}
-              className="bg-[#3aa838] text-white hover:bg-[#2f8a2f]"
-            >
-              <Plus className="mr-1.5 h-3.5 w-3.5" />
-              New return
-            </Button>
+            {canCreate && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => router.push("/sales/return/create")}
+                className="bg-[#3aa838] text-white hover:bg-[#2f8a2f]"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                New return
+              </Button>
+            )}
           </div>
         </div>
 
@@ -773,7 +798,7 @@ export default function SalesReturnListPage() {
                           <X className="mr-1.5 h-3.5 w-3.5" />
                           Clear filters
                         </Button>
-                      ) : (
+                      ) : canCreate ? (
                         <Button
                           size="sm"
                           onClick={() =>
@@ -784,7 +809,7 @@ export default function SalesReturnListPage() {
                           <Plus className="mr-1.5 h-3.5 w-3.5" />
                           New return
                         </Button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 ) : (

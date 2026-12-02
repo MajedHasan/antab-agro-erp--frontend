@@ -24,6 +24,10 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 
+import Protected from "@/components/auth/Protected";
+import usePermissionCheck from "@/hooks/usePermissionCheck";
+import { PERMISSIONS } from "@/lib/permissions";
+
 type Zone = { _id: string; name: string };
 type Region = { _id: string; name: string; zone: string };
 type Area = { _id: string; name: string; region: string };
@@ -36,7 +40,29 @@ type Territory = {
 
 const NONE = "none";
 
+/* ---------------- Page (Protected) ---------------- */
 export default function TerritoriesPage() {
+  return (
+    <Protected
+      permissions={[
+        PERMISSIONS.territory.view,
+        PERMISSIONS.territory.create,
+        PERMISSIONS.territory.edit,
+        PERMISSIONS.territory.delete,
+      ]}
+    >
+      <TerritoriesPageInner />
+    </Protected>
+  );
+}
+
+/* ---------------- Inner ---------------- */
+function TerritoriesPageInner() {
+  const hasAccess = usePermissionCheck();
+  const canCreate = hasAccess({ permissions: PERMISSIONS.territory.create });
+  const canEdit = hasAccess({ permissions: PERMISSIONS.territory.edit });
+  const canDelete = hasAccess({ permissions: PERMISSIONS.territory.delete });
+
   const [zones, setZones] = useState<Zone[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -239,6 +265,16 @@ export default function TerritoriesPage() {
   const onSubmit = async (ev?: React.FormEvent) => {
     ev?.preventDefault();
 
+    if (editing?._id) {
+      if (!canEdit) {
+        return toast.error("You don't have permission to edit territories");
+      }
+    } else {
+      if (!canCreate) {
+        return toast.error("You don't have permission to create territories");
+      }
+    }
+
     if (!modalZone || modalZone === NONE) return toast.error("Zone required");
 
     if (!modalRegion || modalRegion === NONE)
@@ -390,10 +426,12 @@ export default function TerritoriesPage() {
             </SelectContent>
           </Select>
 
-          <Button onClick={onCreate}>
-            <Plus className="w-4 h-4 mr-2" />
-            New Territory
-          </Button>
+          {canCreate && (
+            <Button onClick={onCreate}>
+              <Plus className="w-4 h-4 mr-2" />
+              New Territory
+            </Button>
+          )}
         </div>
       </div>
 
@@ -424,20 +462,24 @@ export default function TerritoriesPage() {
                   <TableCell>{t.description}</TableCell>
                   <TableCell>
                     <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onEdit(t)}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => onDelete(t._id)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onEdit(t)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => onDelete(t._id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

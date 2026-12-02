@@ -106,6 +106,9 @@ import { logoutUser, User } from "@/store/slices/userSlice";
 import { toast } from "sonner";
 import { canAccess } from "@/utils/rbac";
 
+// 🆕 Centralized permission constants — no hardcoded permission strings below
+import { PERMISSIONS } from "@/lib/permissions";
+
 /* =========================================================
    TYPES
 ========================================================= */
@@ -282,7 +285,7 @@ const menuItems: MenuItem[] = [
     key: "dashboard",
     href: "/",
     icon: <LayoutDashboard size={19} strokeWidth={1.8} />,
-    permissions: ["dashboard.view"],
+    permissions: [PERMISSIONS.dashboard.view],
   },
 
   /* =======================================================
@@ -299,12 +302,12 @@ const menuItems: MenuItem[] = [
         href: "/inventory/supplier",
         icon: <Truck size={17} />,
         permissions: [
-          "supplier.view",
-          "supplier.edit",
-          "supplier.delete",
-          "supplier.create",
-          "supplier.approve",
-          "supplier.reject",
+          PERMISSIONS.supplier.view,
+          PERMISSIONS.supplier.edit,
+          PERMISSIONS.supplier.delete,
+          PERMISSIONS.supplier.create,
+          PERMISSIONS.supplier.approve,
+          PERMISSIONS.supplier.reject,
         ],
       },
 
@@ -313,10 +316,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/workorder",
         icon: <ClipboardList size={17} />,
         permissions: [
-          "workorder.view",
-          "workorder.edit",
-          "workorder.delete",
-          "workorder.create",
+          PERMISSIONS.workorder.view,
+          PERMISSIONS.workorder.edit,
+          PERMISSIONS.workorder.delete,
+          PERMISSIONS.workorder.create,
         ],
       },
 
@@ -325,10 +328,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/good-receipt",
         icon: <PackageCheck size={17} />,
         permissions: [
-          "goodreceipt.view",
-          "goodreceipt.edit",
-          "goodreceipt.delete",
-          "goodreceipt.create",
+          PERMISSIONS.goodreceipt.view,
+          PERMISSIONS.goodreceipt.edit,
+          PERMISSIONS.goodreceipt.delete,
+          PERMISSIONS.goodreceipt.create,
         ],
       },
 
@@ -341,10 +344,10 @@ const menuItems: MenuItem[] = [
             href: "/inventory/raw-materials",
             icon: <PackagePlus size={16} />,
             permissions: [
-              "rawmaterials.view",
-              "rawmaterials.edit",
-              "rawmaterials.delete",
-              "rawmaterials.create",
+              PERMISSIONS.rawmaterials.view,
+              PERMISSIONS.rawmaterials.edit,
+              PERMISSIONS.rawmaterials.delete,
+              PERMISSIONS.rawmaterials.create,
             ],
           },
 
@@ -353,10 +356,10 @@ const menuItems: MenuItem[] = [
             href: "/inventory/packing-materials",
             icon: <Archive size={16} />,
             permissions: [
-              "packingmaterials.view",
-              "packingmaterials.edit",
-              "packingmaterials.delete",
-              "packingmaterials.create",
+              PERMISSIONS.packingmaterials.view,
+              PERMISSIONS.packingmaterials.edit,
+              PERMISSIONS.packingmaterials.delete,
+              PERMISSIONS.packingmaterials.create,
             ],
           },
 
@@ -365,10 +368,10 @@ const menuItems: MenuItem[] = [
             href: "/inventory/finished-products",
             icon: <PackageCheck size={16} />,
             permissions: [
-              "finishedproducts.view",
-              "finishedproducts.edit",
-              "finishedproducts.delete",
-              "finishedproducts.create",
+              PERMISSIONS.finishedproducts.view,
+              PERMISSIONS.finishedproducts.edit,
+              PERMISSIONS.finishedproducts.delete,
+              PERMISSIONS.finishedproducts.create,
             ],
           },
 
@@ -377,10 +380,10 @@ const menuItems: MenuItem[] = [
             href: "/inventory/other-products",
             icon: <Package size={16} />,
             permissions: [
-              "otherproducts.view",
-              "otherproducts.edit",
-              "otherproducts.delete",
-              "otherproducts.create",
+              PERMISSIONS.otherproducts.view,
+              PERMISSIONS.otherproducts.edit,
+              PERMISSIONS.otherproducts.delete,
+              PERMISSIONS.otherproducts.create,
             ],
           },
 
@@ -389,10 +392,10 @@ const menuItems: MenuItem[] = [
             href: "/inventory/report",
             icon: <FileBarChart size={16} />,
             permissions: [
-              "inventoryreport.view",
-              "inventoryreport.edit",
-              "inventoryreport.delete",
-              "inventoryreport.create",
+              PERMISSIONS.inventoryreport.view,
+              PERMISSIONS.inventoryreport.edit,
+              PERMISSIONS.inventoryreport.delete,
+              PERMISSIONS.inventoryreport.create,
             ],
           },
         ],
@@ -403,10 +406,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/product-transfer",
         icon: <ArrowRightLeft size={17} />,
         permissions: [
-          "factorytransfer.view",
-          "factorytransfer.edit",
-          "factorytransfer.delete",
-          "factorytransfer.create",
+          PERMISSIONS.factorytransfer.view,
+          PERMISSIONS.factorytransfer.edit,
+          PERMISSIONS.factorytransfer.delete,
+          PERMISSIONS.factorytransfer.create,
         ],
       },
 
@@ -415,10 +418,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/bom",
         icon: <Layers3 size={17} />,
         permissions: [
-          "bom.view",
-          "bom.edit",
-          "bom.delete",
-          "bom.create",
+          PERMISSIONS.bom.view,
+          PERMISSIONS.bom.edit,
+          PERMISSIONS.bom.delete,
+          PERMISSIONS.bom.create,
         ],
       },
 
@@ -427,10 +430,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/production",
         icon: <FactoryIcon />,
         permissions: [
-          "production.view",
-          "production.edit",
-          "production.delete",
-          "production.create",
+          PERMISSIONS.production.view,
+          PERMISSIONS.production.edit,
+          PERMISSIONS.production.delete,
+          PERMISSIONS.production.create,
         ],
       },
 
@@ -439,10 +442,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/wip",
         icon: <Activity size={17} />,
         permissions: [
-          "wip.view",
-          "wip.edit",
-          "wip.delete",
-          "wip.create",
+          PERMISSIONS.wip.view,
+          PERMISSIONS.wip.edit,
+          PERMISSIONS.wip.delete,
+          PERMISSIONS.wip.create,
         ],
       },
 
@@ -451,10 +454,10 @@ const menuItems: MenuItem[] = [
         href: "/inventory/material-wip",
         icon: <RefreshCcw size={17} />,
         permissions: [
-          "materialwip.view",
-          "materialwip.edit",
-          "materialwip.delete",
-          "materialwip.create",
+          PERMISSIONS.materialwip.view,
+          PERMISSIONS.materialwip.edit,
+          PERMISSIONS.materialwip.delete,
+          PERMISSIONS.materialwip.create,
         ],
       },
     ],
@@ -474,10 +477,10 @@ const menuItems: MenuItem[] = [
         href: "/sales",
         icon: <Gauge size={17} />,
         permissions: [
-          "salesdashboard.view",
-          "salesdashboard.edit",
-          "salesdashboard.delete",
-          "salesdashboard.create",
+          PERMISSIONS.salesdashboard.view,
+          PERMISSIONS.salesdashboard.edit,
+          PERMISSIONS.salesdashboard.delete,
+          PERMISSIONS.salesdashboard.create,
         ],
       },
 
@@ -485,10 +488,10 @@ const menuItems: MenuItem[] = [
         key: "Sales",
         icon: <ShoppingBag size={17} />,
         permissions: [
-          "sales.create",
-          "sales.view",
-          "sales.edit",
-          "sales.delete",
+          PERMISSIONS.sales.create,
+          PERMISSIONS.sales.view,
+          PERMISSIONS.sales.edit,
+          PERMISSIONS.sales.delete,
         ],
         submenu: [
           {
@@ -496,10 +499,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/create",
             icon: <PlusCircle size={16} />,
             permissions: [
-              "sales.create",
-              "sales.view",
-              "sales.edit",
-              "sales.delete",
+              PERMISSIONS.sales.create,
+              PERMISSIONS.sales.view,
+              PERMISSIONS.sales.edit,
+              PERMISSIONS.sales.delete,
             ],
           },
 
@@ -508,10 +511,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/list",
             icon: <List size={16} />,
             permissions: [
-              "sales.view",
-              "sales.edit",
-              "sales.delete",
-              "sales.create",
+              PERMISSIONS.sales.view,
+              PERMISSIONS.sales.edit,
+              PERMISSIONS.sales.delete,
+              PERMISSIONS.sales.create,
             ],
           },
 
@@ -520,22 +523,22 @@ const menuItems: MenuItem[] = [
             href: "/sales/invoice",
             icon: <Receipt size={16} />,
             permissions: [
-              "sales.view",
-              "sales.edit",
-              "sales.delete",
-              "sales.create",
+              PERMISSIONS.sales.view,
+              PERMISSIONS.sales.edit,
+              PERMISSIONS.sales.delete,
+              PERMISSIONS.sales.create,
             ],
           },
 
           {
             key: "D.C",
-            href: "/sales/delivery/status",
+            href: "/sales/delivery",
             icon: <Truck size={16} />,
             permissions: [
-              "delivery.view",
-              "delivery.edit",
-              "delivery.delete",
-              "delivery.create",
+              PERMISSIONS.delivery.view,
+              PERMISSIONS.delivery.edit,
+              PERMISSIONS.delivery.delete,
+              PERMISSIONS.delivery.create,
             ],
           },
         ],
@@ -545,20 +548,20 @@ const menuItems: MenuItem[] = [
         key: "TADA",
         icon: <Wallet size={17} />,
         permissions: [
-          "tada.view",
-          "tada.edit",
-          "tada.delete",
-          "tada.create",
+          PERMISSIONS.tada.view,
+          PERMISSIONS.tada.edit,
+          PERMISSIONS.tada.delete,
+          PERMISSIONS.tada.create,
         ],
         submenu: [
           {
             key: "Entries",
             icon: <FileText size={16} />,
             permissions: [
-              "tada.view",
-              "tada.edit",
-              "tada.delete",
-              "tada.create",
+              PERMISSIONS.tada.view,
+              PERMISSIONS.tada.edit,
+              PERMISSIONS.tada.delete,
+              PERMISSIONS.tada.create,
             ],
             submenu: [
               {
@@ -566,9 +569,9 @@ const menuItems: MenuItem[] = [
                 href: "/sales/tada/entries",
                 icon: <List size={15} />,
                 permissions: [
-                  "tada.view",
-                  "tada.edit",
-                  "tada.delete",
+                  PERMISSIONS.tada.view,
+                  PERMISSIONS.tada.edit,
+                  PERMISSIONS.tada.delete,
                 ],
               },
 
@@ -577,8 +580,8 @@ const menuItems: MenuItem[] = [
                 href: "/sales/tada/entries/create",
                 icon: <PlusCircle size={15} />,
                 permissions: [
-                  "tada.edit",
-                  "tada.create",
+                  PERMISSIONS.tada.edit,
+                  PERMISSIONS.tada.create,
                 ],
               },
             ],
@@ -589,8 +592,8 @@ const menuItems: MenuItem[] = [
             href: "/sales/tada/monthly",
             icon: <CalendarDays size={16} />,
             permissions: [
-              "tada.view",
-              "tada.edit",
+              PERMISSIONS.tada.view,
+              PERMISSIONS.tada.edit,
             ],
           },
 
@@ -599,10 +602,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/tada/team-sheets",
             icon: <Users size={16} />,
             permissions: [
-              "tada.view",
-              "tada.edit",
-              "tada.delete",
-              "tada.create",
+              PERMISSIONS.tada.view,
+              PERMISSIONS.tada.edit,
+              PERMISSIONS.tada.delete,
+              PERMISSIONS.tada.create,
             ],
           },
 
@@ -610,10 +613,10 @@ const menuItems: MenuItem[] = [
             key: "Rates",
             icon: <CircleDollarSign size={16} />,
             permissions: [
-              "tada.view",
-              "tada.edit",
-              "tada.delete",
-              "tada.create",
+              PERMISSIONS.tada.view,
+              PERMISSIONS.tada.edit,
+              PERMISSIONS.tada.delete,
+              PERMISSIONS.tada.create,
             ],
             submenu: [
               {
@@ -621,10 +624,10 @@ const menuItems: MenuItem[] = [
                 href: "/sales/tada/rates",
                 icon: <List size={15} />,
                 permissions: [
-                  "tada.view",
-                  "tada.edit",
-                  "tada.delete",
-                  "tada.create",
+                  PERMISSIONS.tada.view,
+                  PERMISSIONS.tada.edit,
+                  PERMISSIONS.tada.delete,
+                  PERMISSIONS.tada.create,
                 ],
               },
 
@@ -633,8 +636,8 @@ const menuItems: MenuItem[] = [
                 href: "/sales/tada/rates/create",
                 icon: <PlusCircle size={15} />,
                 permissions: [
-                  "tada.edit",
-                  "tada.create",
+                  PERMISSIONS.tada.edit,
+                  PERMISSIONS.tada.create,
                 ],
               },
             ],
@@ -644,13 +647,13 @@ const menuItems: MenuItem[] = [
 
       {
         key: "T.C (Transfer)",
-        href: "/sales/transfer/status",
+        href: "/sales/transfer",
         icon: <ArrowLeftRight size={17} />,
         permissions: [
-          "warehousetransfer.view",
-          "warehousetransfer.edit",
-          "warehousetransfer.delete",
-          "warehousetransfer.create",
+          PERMISSIONS.warehousetransfer.view,
+          PERMISSIONS.warehousetransfer.edit,
+          PERMISSIONS.warehousetransfer.delete,
+          PERMISSIONS.warehousetransfer.create,
         ],
       },
 
@@ -658,10 +661,10 @@ const menuItems: MenuItem[] = [
         key: "Dealer",
         icon: <Contact size={17} />,
         permissions: [
-          "dealer.view",
-          "dealer.create",
-          "dealer.edit",
-          "dealer.delete",
+          PERMISSIONS.dealer.view,
+          PERMISSIONS.dealer.create,
+          PERMISSIONS.dealer.edit,
+          PERMISSIONS.dealer.delete,
         ],
         submenu: [
           {
@@ -669,10 +672,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer",
             icon: <List size={16} />,
             permissions: [
-              "dealer.view",
-              "dealer.create",
-              "dealer.edit",
-              "dealer.delete",
+              PERMISSIONS.dealer.view,
+              PERMISSIONS.dealer.create,
+              PERMISSIONS.dealer.edit,
+              PERMISSIONS.dealer.delete,
             ],
           },
 
@@ -681,8 +684,8 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer/ledger",
             icon: <BookOpen size={16} />,
             permissions: [
-              "dealerledger.view",
-              "dealerledger.edit",
+              PERMISSIONS.dealerledger.view,
+              PERMISSIONS.dealerledger.edit,
             ],
           },
 
@@ -691,10 +694,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer/zones",
             icon: <Globe2 size={16} />,
             permissions: [
-              "zone.view",
-              "zone.create",
-              "zone.edit",
-              "zone.delete",
+              PERMISSIONS.zone.view,
+              PERMISSIONS.zone.create,
+              PERMISSIONS.zone.edit,
+              PERMISSIONS.zone.delete,
             ],
           },
 
@@ -703,10 +706,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer/regions",
             icon: <MapIcon />,
             permissions: [
-              "region.view",
-              "region.create",
-              "region.edit",
-              "region.delete",
+              PERMISSIONS.region.view,
+              PERMISSIONS.region.create,
+              PERMISSIONS.region.edit,
+              PERMISSIONS.region.delete,
             ],
           },
 
@@ -715,10 +718,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer/areas",
             icon: <Target size={16} />,
             permissions: [
-              "area.view",
-              "area.create",
-              "area.edit",
-              "area.delete",
+              PERMISSIONS.area.view,
+              PERMISSIONS.area.create,
+              PERMISSIONS.area.edit,
+              PERMISSIONS.area.delete,
             ],
           },
 
@@ -727,10 +730,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer/territories",
             icon: <NavigationIcon />,
             permissions: [
-              "territory.view",
-              "territory.create",
-              "territory.edit",
-              "territory.delete",
+              PERMISSIONS.territory.view,
+              PERMISSIONS.territory.create,
+              PERMISSIONS.territory.edit,
+              PERMISSIONS.territory.delete,
             ],
           },
 
@@ -739,10 +742,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/dealer/warehouseOrFactory",
             icon: <Warehouse size={16} />,
             permissions: [
-              "warehouse.view",
-              "warehouse.create",
-              "warehouse.edit",
-              "warehouse.delete",
+              PERMISSIONS.warehouse.view,
+              PERMISSIONS.warehouse.create,
+              PERMISSIONS.warehouse.edit,
+              PERMISSIONS.warehouse.delete,
             ],
           },
         ],
@@ -753,10 +756,10 @@ const menuItems: MenuItem[] = [
         href: "/sales/products",
         icon: <Package size={17} />,
         permissions: [
-          "products.view",
-          "products.edit",
-          "products.delete",
-          "products.create",
+          PERMISSIONS.products.view,
+          PERMISSIONS.products.edit,
+          PERMISSIONS.products.delete,
+          PERMISSIONS.products.create,
         ],
       },
 
@@ -765,10 +768,10 @@ const menuItems: MenuItem[] = [
         href: "/sales/product-promotion",
         icon: <Megaphone size={17} />,
         permissions: [
-          "productpromotion.view",
-          "productpromotion.edit",
-          "productpromotion.delete",
-          "productpromotion.create",
+          PERMISSIONS.productpromotion.view,
+          PERMISSIONS.productpromotion.edit,
+          PERMISSIONS.productpromotion.delete,
+          PERMISSIONS.productpromotion.create,
         ],
       },
 
@@ -777,10 +780,10 @@ const menuItems: MenuItem[] = [
         href: "/sales/special-offers",
         icon: <Sparkles size={17} />,
         permissions: [
-          "specialoffers.view",
-          "specialoffers.edit",
-          "specialoffers.delete",
-          "specialoffers.create",
+          PERMISSIONS.specialoffers.view,
+          PERMISSIONS.specialoffers.edit,
+          PERMISSIONS.specialoffers.delete,
+          PERMISSIONS.specialoffers.create,
         ],
       },
 
@@ -789,10 +792,10 @@ const menuItems: MenuItem[] = [
         href: "/sales/damage",
         icon: <Archive size={17} />,
         permissions: [
-          "damages.view",
-          "damages.edit",
-          "damages.delete",
-          "damages.create",
+          PERMISSIONS.damages.view,
+          PERMISSIONS.damages.edit,
+          PERMISSIONS.damages.delete,
+          PERMISSIONS.damages.create,
         ],
       },
 
@@ -801,10 +804,10 @@ const menuItems: MenuItem[] = [
         href: "/sales/return",
         icon: <RotateCcw size={17} />,
         permissions: [
-          "return.view",
-          "return.edit",
-          "return.delete",
-          "return.create",
+          PERMISSIONS.return.view,
+          PERMISSIONS.return.edit,
+          PERMISSIONS.return.delete,
+          PERMISSIONS.return.create,
         ],
       },
 
@@ -813,10 +816,10 @@ const menuItems: MenuItem[] = [
         href: "/sales/incentive",
         icon: <BadgeDollarSign size={17} />,
         permissions: [
-          "incentive.view",
-          "incentive.edit",
-          "incentive.delete",
-          "incentive.create",
+          PERMISSIONS.incentive.view,
+          PERMISSIONS.incentive.edit,
+          PERMISSIONS.incentive.delete,
+          PERMISSIONS.incentive.create,
         ],
       },
 
@@ -824,10 +827,10 @@ const menuItems: MenuItem[] = [
         key: "reports",
         icon: <FileBarChart size={17} />,
         permissions: [
-          "salesreports.view",
-          "salesreports.edit",
-          "salesreports.delete",
-          "salesreports.create",
+          PERMISSIONS.salesreports.view,
+          PERMISSIONS.salesreports.edit,
+          PERMISSIONS.salesreports.delete,
+          PERMISSIONS.salesreports.create,
         ],
         submenu: [
           {
@@ -835,10 +838,10 @@ const menuItems: MenuItem[] = [
             href: "/sales/reports/sales-collections",
             icon: <BarChart3 size={16} />,
             permissions: [
-              "sales&collections.view",
-              "sales&collections.edit",
-              "sales&collections.delete",
-              "sales&collections.create",
+              PERMISSIONS.salesAndCollections.view,
+              PERMISSIONS.salesAndCollections.edit,
+              PERMISSIONS.salesAndCollections.delete,
+              PERMISSIONS.salesAndCollections.create,
             ],
           },
         ],
@@ -862,10 +865,10 @@ const menuItems: MenuItem[] = [
     key: "Marketing & Sales Admin",
     icon: <Megaphone size={19} strokeWidth={1.8} />,
     permissions: [
-      "marketingsalesadmin.view",
-      "marketingsalesadmin.edit",
-      "marketingsalesadmin.delete",
-      "marketingsalesadmin.create",
+      PERMISSIONS.marketingsalesadmin.view,
+      PERMISSIONS.marketingsalesadmin.edit,
+      PERMISSIONS.marketingsalesadmin.delete,
+      PERMISSIONS.marketingsalesadmin.create,
     ],
     submenu: [
       /* =====================================================
@@ -876,30 +879,30 @@ const menuItems: MenuItem[] = [
         key: "Prescription",
         icon: <HeartPulse size={17} />,
         permissions: [
-          "prescription.view",
-          "prescription.edit",
-          "prescription.delete",
-          "prescription.create",
+          PERMISSIONS.prescription.view,
+          PERMISSIONS.prescription.edit,
+          PERMISSIONS.prescription.delete,
+          PERMISSIONS.prescription.create,
         ],
         submenu: [
           {
             key: "New",
-            href: "/marketing&sales/prescription/new",
+            href: "/marketing-sales/prescription/new",
             icon: <PlusCircle size={16} />,
             permissions: [
-              "prescription.create",
-              "prescription.view",
+              PERMISSIONS.prescription.create,
+              PERMISSIONS.prescription.view,
             ],
           },
 
           {
             key: "List",
-            href: "/marketing&sales/prescription",
+            href: "/marketing-sales/prescription",
             icon: <List size={16} />,
             permissions: [
-              "prescription.view",
-              "prescription.edit",
-              "prescription.delete",
+              PERMISSIONS.prescription.view,
+              PERMISSIONS.prescription.edit,
+              PERMISSIONS.prescription.delete,
             ],
           },
         ],
@@ -913,30 +916,30 @@ const menuItems: MenuItem[] = [
         key: "Campaigns",
         icon: <Megaphone size={17} />,
         permissions: [
-          "campaigns.view",
-          "campaigns.edit",
-          "campaigns.delete",
-          "campaigns.create",
+          PERMISSIONS.campaigns.view,
+          PERMISSIONS.campaigns.edit,
+          PERMISSIONS.campaigns.delete,
+          PERMISSIONS.campaigns.create,
         ],
         submenu: [
           {
             key: "New",
-            href: "/marketing&sales/campaigns/new",
+            href: "/marketing-sales/campaigns/new",
             icon: <PlusCircle size={16} />,
             permissions: [
-              "campaigns.create",
-              "campaigns.view",
+              PERMISSIONS.campaigns.create,
+              PERMISSIONS.campaigns.view,
             ],
           },
 
           {
             key: "List",
-            href: "/marketing&sales/campaigns",
+            href: "/marketing-sales/campaigns",
             icon: <List size={16} />,
             permissions: [
-              "campaigns.view",
-              "campaigns.edit",
-              "campaigns.delete",
+              PERMISSIONS.campaigns.view,
+              PERMISSIONS.campaigns.edit,
+              PERMISSIONS.campaigns.delete,
             ],
           },
         ],
@@ -968,68 +971,68 @@ const menuItems: MenuItem[] = [
         key: "Marketing Setup",
         icon: <SlidersHorizontal size={17} />,
         permissions: [
-          "marketingsetup.view",
-          "marketingsetup.edit",
-          "marketingsetup.delete",
-          "marketingsetup.create",
+          PERMISSIONS.marketingsetup.view,
+          PERMISSIONS.marketingsetup.edit,
+          PERMISSIONS.marketingsetup.delete,
+          PERMISSIONS.marketingsetup.create,
         ],
         submenu: [
           {
             key: "setup",
-            href: "/marketing&sales/setup",
+            href: "/marketing-sales/setup",
             icon: <Settings size={17} />,
             permissions: [
-              "marketingsetup.view",
-              "marketingsetup.edit",
-              "marketingsetup.delete",
-              "marketingsetup.create",
+              PERMISSIONS.marketingsetup.view,
+              PERMISSIONS.marketingsetup.edit,
+              PERMISSIONS.marketingsetup.delete,
+              PERMISSIONS.marketingsetup.create,
             ],
           },
           {
             key: "Crops",
-            href: "/marketing&sales/setup/crops",
+            href: "/marketing-sales/setup/crops",
             icon: <Layers3 size={17} />,
             permissions: [
-              "crops.view",
-              "crops.edit",
-              "crops.delete",
-              "crops.create",
+              PERMISSIONS.crops.view,
+              PERMISSIONS.crops.edit,
+              PERMISSIONS.crops.delete,
+              PERMISSIONS.crops.create,
             ],
           },
 
           {
             key: "Pest Types",
-            href: "/marketing&sales/setup/pest-types",
+            href: "/marketing-sales/setup/pest-types",
             icon: <BugIcon />,
             permissions: [
-              "pesttypes.view",
-              "pesttypes.edit",
-              "pesttypes.delete",
-              "pesttypes.create",
+              PERMISSIONS.pesttypes.view,
+              PERMISSIONS.pesttypes.edit,
+              PERMISSIONS.pesttypes.delete,
+              PERMISSIONS.pesttypes.create,
             ],
           },
 
           {
             key: "Solutions",
-            href: "/marketing&sales/setup/solutions",
+            href: "/marketing-sales/setup/solutions",
             icon: <PackageCheck size={17} />,
             permissions: [
-              "solutions.view",
-              "solutions.edit",
-              "solutions.delete",
-              "solutions.create",
+              PERMISSIONS.solutions.view,
+              PERMISSIONS.solutions.edit,
+              PERMISSIONS.solutions.delete,
+              PERMISSIONS.solutions.create,
             ],
           },
 
           {
             key: "Dose",
-            href: "/marketing&sales/setup/dose",
+            href: "/marketing-sales/setup/dose",
             icon: <Pill size={17} />,
             permissions: [
-              "dose.view",
-              "dose.edit",
-              "dose.delete",
-              "dose.create",
+              PERMISSIONS.dose.view,
+              PERMISSIONS.dose.edit,
+              PERMISSIONS.dose.delete,
+              PERMISSIONS.dose.create,
             ],
           },
         ],
@@ -1051,10 +1054,10 @@ const menuItems: MenuItem[] = [
         href: "/accounts/chart-of-accounts",
         icon: <Calculator size={17} />,
         permissions: [
-          "chartofaccounts.view",
-          "chartofaccounts.edit",
-          "chartofaccounts.delete",
-          "chartofaccounts.create",
+          PERMISSIONS.chartofaccounts.view,
+          PERMISSIONS.chartofaccounts.edit,
+          PERMISSIONS.chartofaccounts.delete,
+          PERMISSIONS.chartofaccounts.create,
         ],
       },
 
@@ -1063,10 +1066,10 @@ const menuItems: MenuItem[] = [
         href: "/accounts/collections",
         icon: <HandCoins size={17} />,
         permissions: [
-          "collections.view",
-          "collections.edit",
-          "collections.delete",
-          "collections.create",
+          PERMISSIONS.collections.view,
+          PERMISSIONS.collections.edit,
+          PERMISSIONS.collections.delete,
+          PERMISSIONS.collections.create,
         ],
       },
 
@@ -1074,10 +1077,10 @@ const menuItems: MenuItem[] = [
         key: "Vouchers",
         icon: <Receipt size={17} />,
         permissions: [
-          "vouchers.view",
-          "vouchers.edit",
-          "vouchers.delete",
-          "vouchers.create",
+          PERMISSIONS.vouchers.view,
+          PERMISSIONS.vouchers.edit,
+          PERMISSIONS.vouchers.delete,
+          PERMISSIONS.vouchers.create,
         ],
         submenu: [
           {
@@ -1085,10 +1088,10 @@ const menuItems: MenuItem[] = [
             href: "/accounts/vouchers/admin",
             icon: <FileCog size={16} />,
             permissions: [
-              "voucheradmin.view",
-              "voucheradmin.edit",
-              "voucheradmin.delete",
-              "voucheradmin.create",
+              PERMISSIONS.voucheradmin.view,
+              PERMISSIONS.voucheradmin.edit,
+              PERMISSIONS.voucheradmin.delete,
+              PERMISSIONS.voucheradmin.create,
             ],
           },
 
@@ -1096,10 +1099,10 @@ const menuItems: MenuItem[] = [
             key: "Receive Voucher",
             icon: <ArrowDownToLine size={16} />,
             permissions: [
-              "receivevoucher.view",
-              "receivevoucher.edit",
-              "receivevoucher.delete",
-              "receivevoucher.create",
+              PERMISSIONS.receivevoucher.view,
+              PERMISSIONS.receivevoucher.edit,
+              PERMISSIONS.receivevoucher.delete,
+              PERMISSIONS.receivevoucher.create,
             ],
             submenu: [
               {
@@ -1107,10 +1110,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/vouchers/receive/bank",
                 icon: <Landmark size={15} />,
                 permissions: [
-                  "bankreceive.view",
-                  "bankreceive.edit",
-                  "bankreceive.delete",
-                  "bankreceive.create",
+                  PERMISSIONS.bankreceive.view,
+                  PERMISSIONS.bankreceive.edit,
+                  PERMISSIONS.bankreceive.delete,
+                  PERMISSIONS.bankreceive.create,
                 ],
               },
 
@@ -1119,10 +1122,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/vouchers/receive/cash",
                 icon: <Banknote size={15} />,
                 permissions: [
-                  "cashreceive.view",
-                  "cashreceive.edit",
-                  "cashreceive.delete",
-                  "cashreceive.create",
+                  PERMISSIONS.cashreceive.view,
+                  PERMISSIONS.cashreceive.edit,
+                  PERMISSIONS.cashreceive.delete,
+                  PERMISSIONS.cashreceive.create,
                 ],
               },
             ],
@@ -1132,10 +1135,10 @@ const menuItems: MenuItem[] = [
             key: "Payment Voucher",
             icon: <FileOutput size={16} />,
             permissions: [
-              "paymentvoucher.view",
-              "paymentvoucher.edit",
-              "paymentvoucher.delete",
-              "paymentvoucher.create",
+              PERMISSIONS.paymentvoucher.view,
+              PERMISSIONS.paymentvoucher.edit,
+              PERMISSIONS.paymentvoucher.delete,
+              PERMISSIONS.paymentvoucher.create,
             ],
             submenu: [
               {
@@ -1143,10 +1146,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/vouchers/payment/bank",
                 icon: <Landmark size={15} />,
                 permissions: [
-                  "bankpayment.view",
-                  "bankpayment.edit",
-                  "bankpayment.delete",
-                  "bankpayment.create",
+                  PERMISSIONS.bankpayment.view,
+                  PERMISSIONS.bankpayment.edit,
+                  PERMISSIONS.bankpayment.delete,
+                  PERMISSIONS.bankpayment.create,
                 ],
               },
 
@@ -1155,10 +1158,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/vouchers/payment/cash",
                 icon: <Banknote size={15} />,
                 permissions: [
-                  "cashpayment.view",
-                  "cashpayment.edit",
-                  "cashpayment.delete",
-                  "cashpayment.create",
+                  PERMISSIONS.cashpayment.view,
+                  PERMISSIONS.cashpayment.edit,
+                  PERMISSIONS.cashpayment.delete,
+                  PERMISSIONS.cashpayment.create,
                 ],
               },
             ],
@@ -1169,10 +1172,10 @@ const menuItems: MenuItem[] = [
             href: "/accounts/vouchers/journal",
             icon: <BookOpen size={16} />,
             permissions: [
-              "journalvoucher.view",
-              "journalvoucher.edit",
-              "journalvoucher.delete",
-              "journalvoucher.create",
+              PERMISSIONS.journalvoucher.view,
+              PERMISSIONS.journalvoucher.edit,
+              PERMISSIONS.journalvoucher.delete,
+              PERMISSIONS.journalvoucher.create,
             ],
           },
 
@@ -1181,10 +1184,10 @@ const menuItems: MenuItem[] = [
             href: "/accounts/vouchers/contra",
             icon: <ArrowLeftRight size={16} />,
             permissions: [
-              "contravoucher.view",
-              "contravoucher.edit",
-              "contravoucher.delete",
-              "contravoucher.create",
+              PERMISSIONS.contravoucher.view,
+              PERMISSIONS.contravoucher.edit,
+              PERMISSIONS.contravoucher.delete,
+              PERMISSIONS.contravoucher.create,
             ],
           },
         ],
@@ -1194,20 +1197,20 @@ const menuItems: MenuItem[] = [
         key: "Reports",
         icon: <FileBarChart size={17} />,
         permissions: [
-          "accountsreports.view",
-          "accountsreports.edit",
-          "accountsreports.delete",
-          "accountsreports.create",
+          PERMISSIONS.accountsreports.view,
+          PERMISSIONS.accountsreports.edit,
+          PERMISSIONS.accountsreports.delete,
+          PERMISSIONS.accountsreports.create,
         ],
         submenu: [
           {
             key: "Financial Reports",
             icon: <PieChart size={16} />,
             permissions: [
-              "financialreports.view",
-              "financialreports.edit",
-              "financialreports.delete",
-              "financialreports.create",
+              PERMISSIONS.financialreports.view,
+              PERMISSIONS.financialreports.edit,
+              PERMISSIONS.financialreports.delete,
+              PERMISSIONS.financialreports.create,
             ],
             submenu: [
               {
@@ -1215,10 +1218,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/reports/financial/financial-notes",
                 icon: <FileText size={15} />,
                 permissions: [
-                  "financialnotes.view",
-                  "financialnotes.edit",
-                  "financialnotes.delete",
-                  "financialnotes.create",
+                  PERMISSIONS.financialnotes.view,
+                  PERMISSIONS.financialnotes.edit,
+                  PERMISSIONS.financialnotes.delete,
+                  PERMISSIONS.financialnotes.create,
                 ],
               },
 
@@ -1227,10 +1230,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/reports/financial/financial-position",
                 icon: <Scale size={15} />,
                 permissions: [
-                  "financialposition.view",
-                  "financialposition.edit",
-                  "financialposition.delete",
-                  "financialposition.create",
+                  PERMISSIONS.financialposition.view,
+                  PERMISSIONS.financialposition.edit,
+                  PERMISSIONS.financialposition.delete,
+                  PERMISSIONS.financialposition.create,
                 ],
               },
 
@@ -1239,10 +1242,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/reports/financial/profit-loss",
                 icon: <TrendingUpIcon />,
                 permissions: [
-                  "profitloss.view",
-                  "profitloss.edit",
-                  "profitloss.delete",
-                  "profitloss.create",
+                  PERMISSIONS.profitloss.view,
+                  PERMISSIONS.profitloss.edit,
+                  PERMISSIONS.profitloss.delete,
+                  PERMISSIONS.profitloss.create,
                 ],
               },
 
@@ -1251,10 +1254,10 @@ const menuItems: MenuItem[] = [
                 href: "/accounts/reports/financial/changes-equity",
                 icon: <RefreshCcw size={15} />,
                 permissions: [
-                  "changesequity.view",
-                  "changesequity.edit",
-                  "changesequity.delete",
-                  "changesequity.create",
+                  PERMISSIONS.changesequity.view,
+                  PERMISSIONS.changesequity.edit,
+                  PERMISSIONS.changesequity.delete,
+                  PERMISSIONS.changesequity.create,
                 ],
               },
             ],
@@ -1265,10 +1268,10 @@ const menuItems: MenuItem[] = [
             href: "/accounts/reports/ledger",
             icon: <BookOpen size={16} />,
             permissions: [
-              "ledger.view",
-              "ledger.edit",
-              "ledger.delete",
-              "ledger.create",
+              PERMISSIONS.ledger.view,
+              PERMISSIONS.ledger.edit,
+              PERMISSIONS.ledger.delete,
+              PERMISSIONS.ledger.create,
             ],
           },
 
@@ -1277,10 +1280,10 @@ const menuItems: MenuItem[] = [
             href: "/accounts/reports/trial-balance",
             icon: <Scale size={16} />,
             permissions: [
-              "trialbalance.view",
-              "trialbalance.edit",
-              "trialbalance.delete",
-              "trialbalance.create",
+              PERMISSIONS.trialbalance.view,
+              PERMISSIONS.trialbalance.edit,
+              PERMISSIONS.trialbalance.delete,
+              PERMISSIONS.trialbalance.create,
             ],
           },
 
@@ -1288,10 +1291,10 @@ const menuItems: MenuItem[] = [
             key: "Other Reports",
             icon: <FileSpreadsheet size={16} />,
             permissions: [
-              "otherreports.view",
-              "otherreports.edit",
-              "otherreports.delete",
-              "otherreports.create",
+              PERMISSIONS.otherreports.view,
+              PERMISSIONS.otherreports.edit,
+              PERMISSIONS.otherreports.delete,
+              PERMISSIONS.otherreports.create,
             ],
           },
         ],
@@ -1307,10 +1310,10 @@ const menuItems: MenuItem[] = [
     key: "hrPayroll",
     icon: <Users size={19} strokeWidth={1.8} />,
     permissions: [
-      "hrpayroll.view",
-      "hrpayroll.edit",
-      "hrpayroll.delete",
-      "hrpayroll.create",
+      PERMISSIONS.hrpayroll.view,
+      PERMISSIONS.hrpayroll.edit,
+      PERMISSIONS.hrpayroll.delete,
+      PERMISSIONS.hrpayroll.create,
     ],
     submenu: [
       {
@@ -1318,10 +1321,10 @@ const menuItems: MenuItem[] = [
         href: "/hr/employees",
         icon: <UserRound size={17} />,
         permissions: [
-          "employees.view",
-          "employees.edit",
-          "employees.delete",
-          "employees.create",
+          PERMISSIONS.employees.view,
+          PERMISSIONS.employees.edit,
+          PERMISSIONS.employees.delete,
+          PERMISSIONS.employees.create,
         ],
       },
 
@@ -1330,10 +1333,10 @@ const menuItems: MenuItem[] = [
         href: "/hr/payroll",
         icon: <Wallet size={17} />,
         permissions: [
-          "payroll.view",
-          "payroll.edit",
-          "payroll.delete",
-          "payroll.create",
+          PERMISSIONS.payroll.view,
+          PERMISSIONS.payroll.edit,
+          PERMISSIONS.payroll.delete,
+          PERMISSIONS.payroll.create,
         ],
       },
 
@@ -1342,10 +1345,10 @@ const menuItems: MenuItem[] = [
         href: "/hr/attendance",
         icon: <CalendarDays size={17} />,
         permissions: [
-          "attendance.view",
-          "attendance.edit",
-          "attendance.delete",
-          "attendance.create",
+          PERMISSIONS.attendance.view,
+          PERMISSIONS.attendance.edit,
+          PERMISSIONS.attendance.delete,
+          PERMISSIONS.attendance.create,
         ],
       },
     ],
@@ -1359,10 +1362,10 @@ const menuItems: MenuItem[] = [
     key: "Administration",
     icon: <ShieldCheck size={19} strokeWidth={1.8} />,
     permissions: [
-      "admin.view",
-      "admin.edit",
-      "admin.delete",
-      "admin.create",
+      PERMISSIONS.admin.view,
+      PERMISSIONS.admin.edit,
+      PERMISSIONS.admin.delete,
+      PERMISSIONS.admin.create,
     ],
     submenu: [
       {
@@ -1370,10 +1373,10 @@ const menuItems: MenuItem[] = [
         href: "/admin/users",
         icon: <Users size={17} />,
         permissions: [
-          "users.view",
-          "users.edit",
-          "users.delete",
-          "users.create",
+          PERMISSIONS.users.view,
+          PERMISSIONS.users.edit,
+          PERMISSIONS.users.delete,
+          PERMISSIONS.users.create,
         ],
       },
 
@@ -1382,10 +1385,10 @@ const menuItems: MenuItem[] = [
         href: "/admin/users/location",
         icon: <Globe2 size={17} />,
         permissions: [
-          "userslocation.view",
-          "userslocation.edit",
-          "userslocation.delete",
-          "userslocation.create",
+          PERMISSIONS.userslocation.view,
+          PERMISSIONS.userslocation.edit,
+          PERMISSIONS.userslocation.delete,
+          PERMISSIONS.userslocation.create,
         ],
       },
 
@@ -1394,10 +1397,10 @@ const menuItems: MenuItem[] = [
         href: "/admin/users/warehouse",
         icon: <Warehouse size={17} />,
         permissions: [
-          "userswarehouse.view",
-          "userswarehouse.edit",
-          "userswarehouse.delete",
-          "userswarehouse.create",
+          PERMISSIONS.userswarehouse.view,
+          PERMISSIONS.userswarehouse.edit,
+          PERMISSIONS.userswarehouse.delete,
+          PERMISSIONS.userswarehouse.create,
         ],
       },
 
@@ -1406,10 +1409,10 @@ const menuItems: MenuItem[] = [
         href: "/admin/roles",
         icon: <UserCog size={17} />,
         permissions: [
-          "roles.view",
-          "roles.edit",
-          "roles.delete",
-          "roles.create",
+          PERMISSIONS.roles.view,
+          PERMISSIONS.roles.edit,
+          PERMISSIONS.roles.delete,
+          PERMISSIONS.roles.create,
         ],
       },
 
@@ -1418,10 +1421,10 @@ const menuItems: MenuItem[] = [
         href: "/admin/departments",
         icon: <Building2 size={17} />,
         permissions: [
-          "departments.view",
-          "departments.edit",
-          "departments.delete",
-          "departments.create",
+          PERMISSIONS.departments.view,
+          PERMISSIONS.departments.edit,
+          PERMISSIONS.departments.delete,
+          PERMISSIONS.departments.create,
         ],
       },
 
@@ -1430,10 +1433,10 @@ const menuItems: MenuItem[] = [
         href: "/admin/permissions",
         icon: <SlidersHorizontal size={17} />,
         permissions: [
-          "permissions.view",
-          "permissions.edit",
-          "permissions.delete",
-          "permissions.create",
+          PERMISSIONS.permissions.view,
+          PERMISSIONS.permissions.edit,
+          PERMISSIONS.permissions.delete,
+          PERMISSIONS.permissions.create,
         ],
       },
     ],
@@ -1447,10 +1450,10 @@ const menuItems: MenuItem[] = [
     key: "Media",
     icon: <Folder size={19} strokeWidth={1.8} />,
     permissions: [
-      "media.view",
-      "media.edit",
-      "media.delete",
-      "media.create",
+      PERMISSIONS.media.view,
+      PERMISSIONS.media.edit,
+      PERMISSIONS.media.delete,
+      PERMISSIONS.media.create,
     ],
     submenu: [
       {
@@ -1458,10 +1461,10 @@ const menuItems: MenuItem[] = [
         href: "/media",
         icon: <List size={17} />,
         permissions: [
-          "media.view",
-          "media.edit",
-          "media.delete",
-          "media.create",
+          PERMISSIONS.media.view,
+          PERMISSIONS.media.edit,
+          PERMISSIONS.media.delete,
+          PERMISSIONS.media.create,
         ],
       },
     ],
@@ -1884,7 +1887,12 @@ function Sidebar({
   t: (key: string) => string;
   currentUser: User | null;
 }) {
+  const [mounted, setMounted] = useState(false);
   const roleInfo = getRoleInfo(currentUser);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   return (
     <aside
@@ -2023,11 +2031,11 @@ function Sidebar({
 
             <div className="min-w-0">
               <div className="truncate text-xs font-semibold text-gray-900 dark:text-white">
-                {currentUser?.name || "User"}
+                {mounted ? (currentUser?.name || "User") : "User"}
               </div>
 
               <div className="mt-0.5 truncate text-[10px] font-medium text-gray-400">
-                {roleInfo.name || "ERP User"}
+                {mounted ? (roleInfo.name || "ERP User") : "ERP User"}
               </div>
             </div>
 
@@ -2082,7 +2090,7 @@ function Sidebar({
 
             <div className="grid grid-cols-2 gap-2">
               {canAccess(currentUser, {
-                permissions: "sales.create",
+                permissions: PERMISSIONS.sales.create,
               }) && (
                 <Link
                   href="/sales/create"
@@ -2101,7 +2109,7 @@ function Sidebar({
               )}
 
               {canAccess(currentUser, {
-                permissions: "sales.create",
+                permissions: PERMISSIONS.sales.create,
               }) && (
                 <Link
                   href="/sales/orders/new"
@@ -2175,6 +2183,11 @@ export default function DashboardLayout({
 }) {
   const pathname = usePathname();
   const { t } = useTranslation();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -2879,11 +2892,11 @@ export default function DashboardLayout({
 
                 <div className="hidden max-w-[110px] text-left lg:block">
                   <div className="truncate text-xs font-semibold">
-                    {currentUser?.name || "User"}
+                    {mounted ? (currentUser?.name || "User") : "User"}
                   </div>
 
                   <div className="truncate text-[9px] text-gray-400">
-                    {roleInfo.name || "ERP User"}
+                    {mounted ? (roleInfo.name || "ERP User") : "ERP User"}
                   </div>
                 </div>
 
@@ -2940,13 +2953,11 @@ export default function DashboardLayout({
 
                         <div className="min-w-0">
                           <div className="truncate text-sm font-bold">
-                            {currentUser?.name ||
-                              "User"}
+                            {mounted ? (currentUser?.name || "User") : "User"}
                           </div>
 
                           <div className="truncate text-[10px] text-gray-400">
-                            {roleInfo.name ||
-                              "ERP User"}
+                            {mounted ? (roleInfo.name || "ERP User") : "ERP User"}
                           </div>
                         </div>
                       </div>
