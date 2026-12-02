@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import api from "@/lib/api";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 const setupItems = [
@@ -33,13 +34,13 @@ const setupItems = [
   },
   {
     title: "Solutions",
-    description: "Manage solutions and define their available doses, units, frequency and duration.",
+    description: "Manage reusable treatment solutions and connect them to pest types.",
     href: "/marketing-sales/setup/solutions",
     icon: FlaskConical,
   },
   {
     title: "Doses",
-    description: "Manage treatment doses for all solutions with amounts, frequency and duration.",
+    description: "Manage reusable application instructions that can be paired with any solution.",
     href: "/marketing-sales/setup/doses",
     icon: Droplets,
   },
@@ -51,7 +52,6 @@ interface CropHierarchy {
     pestType: { _id: string; name: string };
     solutions: Array<{
       solution: { _id: string; name: string };
-      doses: Array<{ _id: string; amount: number; unit: string; frequency: string; duration: string }>;
     }>;
   }>;
 }
@@ -63,10 +63,10 @@ interface HierarchyResponse {
 
 export default function MarketingSetupPage() {
   const [hierarchy, setHierarchy] = useState<CropHierarchy[]>([]);
+  const [doseTotal, setDoseTotal] = useState(0);
   const [loadingHierarchy, setLoadingHierarchy] = useState(true);
   const [expandedCrops, setExpandedCrops] = useState<Set<string>>(new Set());
   const [expandedPests, setExpandedPests] = useState<Set<string>>(new Set());
-  const [expandedSolutions, setExpandedSolutions] = useState<Set<string>>(new Set());
 
   const fetchHierarchy = async () => {
     try {
@@ -75,13 +75,27 @@ export default function MarketingSetupPage() {
       setHierarchy(response.data.data || []);
     } catch (error) {
       console.error("Failed to fetch hierarchy:", error);
+      toast.error("Could not load the marketing setup hierarchy.");
     } finally {
       setLoadingHierarchy(false);
     }
   };
 
+  const fetchDoseCount = async () => {
+    try {
+      const response = await api.get<{ total: number }>("/marketing/solution-doses", {
+        params: { page: 1, limit: 1 },
+      });
+      setDoseTotal(response.data.total || 0);
+    } catch (error) {
+      console.error("Failed to fetch dose count:", error);
+      toast.error("Could not load the dose library count.");
+    }
+  };
+
   useEffect(() => {
     fetchHierarchy();
+    fetchDoseCount();
   }, []);
 
   const toggleCrop = (cropId: string) => {
@@ -102,29 +116,17 @@ export default function MarketingSetupPage() {
     });
   };
 
-  const toggleSolution = (solutionId: string) => {
-    setExpandedSolutions((current) => {
-      const next = new Set(current);
-      if (next.has(solutionId)) next.delete(solutionId);
-      else next.add(solutionId);
-      return next;
-    });
-  };
-
   const totalStats = useMemo(() => {
-    let crops = 0, pests = 0, solutions = 0, doses = 0;
+    let crops = 0, pests = 0, solutions = 0;
     hierarchy.forEach((h) => {
       crops++;
       h.pestTypes.forEach((p) => {
         pests++;
-        p.solutions.forEach((s) => {
-          solutions++;
-          doses += s.doses.length;
-        });
+        solutions += p.solutions.length;
       });
     });
-    return { crops, pests, solutions, doses };
-  }, [hierarchy]);
+    return { crops, pests, solutions, doses: doseTotal };
+  }, [hierarchy, doseTotal]);
 
   return (
     <div className="min-h-full space-y-6 p-6">
@@ -137,7 +139,7 @@ export default function MarketingSetupPage() {
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Marketing Setup</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage crops, pest types, solutions and their treatment configurations.
+            Manage crop-treatment relationships and a reusable dose library.
           </p>
         </div>
         <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-background shadow-sm">
@@ -180,7 +182,7 @@ export default function MarketingSetupPage() {
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted"><Database className="h-4 w-4" /></div>
               <div>
                 <h2 className="text-sm font-semibold">Configuration Hierarchy</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">Visual overview of all crop → pest → solution → dose relationships</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Crops connect to pest types and solutions. Doses are managed separately in a shared library.</p>
               </div>
             </div>
             <Button variant="outline" size="sm" onClick={fetchHierarchy} disabled={loadingHierarchy}>
@@ -196,17 +198,18 @@ export default function MarketingSetupPage() {
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted"><Database className="h-5 w-5 text-muted-foreground" /></div>
               <h3 className="mt-4 text-sm font-semibold">No configuration yet</h3>
-              <p className="mt-1 max-w-sm text-sm text-muted-foreground">Create crops and configure their pest types, solutions, and doses to see the hierarchy here.</p>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">Create crops and connect them to pest types and solutions. Add reusable doses in the dose library.</p>
               <div className="mt-5 flex gap-2">
                 <Button asChild size="sm"><Link href="/marketing-sales/setup/crops"><Plus className="mr-1.5 h-3.5 w-3.5" /> Add Crop</Link></Button>
                 <Button asChild variant="outline" size="sm"><Link href="/marketing-sales/setup/pest-types">Add Pest Type</Link></Button>
+                <Button asChild variant="outline" size="sm"><Link href="/marketing-sales/setup/doses">Dose Library</Link></Button>
               </div>
             </div>
           ) : (
             <div className="space-y-4">
               {hierarchy.map((h, index) => (
                 <motion.div key={h.crop._id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, delay: index * 0.05 }}>
-                  <CropNode crop={h.crop} pestTypes={h.pestTypes} expanded={expandedCrops.has(h.crop._id)} expandedPests={expandedPests} expandedSolutions={expandedSolutions} onToggleCrop={toggleCrop} onTogglePest={togglePest} onToggleSolution={toggleSolution} />
+                  <CropNode crop={h.crop} pestTypes={h.pestTypes} expanded={expandedCrops.has(h.crop._id)} expandedPests={expandedPests} onToggleCrop={toggleCrop} onTogglePest={togglePest} />
                 </motion.div>
               ))}
             </div>
@@ -219,19 +222,20 @@ export default function MarketingSetupPage() {
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted"><Settings2 className="h-4 w-4" /></div>
           <div>
             <h2 className="text-sm font-semibold">How Marketing Setup Works</h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">Configure the relationship between your crops, pest types, solutions and treatment doses. A pest type can be associated with multiple crops, and a solution can be used for multiple pest types. Doses define the exact application rate, frequency, and duration for each solution.</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">Connect crops to pest types, then connect pest types to suitable solutions. Doses are reusable application instructions maintained in a separate library and can be paired with any solution.</p>
           </div>
         </div>
-        <div className="mt-5 overflow-x-auto">
-          <div className="flex min-w-[680px] items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
             <RelationshipItem icon={<Leaf className="h-4 w-4" />} title="Crop" />
             <RelationshipArrow />
             <RelationshipItem icon={<Bug className="h-4 w-4" />} title="Pest Type" />
             <RelationshipArrow />
             <RelationshipItem icon={<FlaskConical className="h-4 w-4" />} title="Solution" />
-            <RelationshipArrow />
-            <RelationshipItem icon={<Droplets className="h-4 w-4" />} title="Dose" />
-          </div>
+            <div className="ml-auto">
+              <Button asChild variant="outline" size="sm">
+                <Link href="/marketing-sales/setup/doses"><Droplets className="mr-2 h-4 w-4" /> Open dose library</Link>
+              </Button>
+            </div>
         </div>
       </div>
     </div>
@@ -243,20 +247,18 @@ function CropNode({
   pestTypes,
   expanded,
   expandedPests,
-  expandedSolutions,
   onToggleCrop,
   onTogglePest,
-  onToggleSolution,
 }: {
   crop: { _id: string; name: string };
-  pestTypes: Array<{ pestType: { _id: string; name: string }; solutions: Array<{ solution: { _id: string; name: string }; doses: Array<{ _id: string; amount: number; unit: string; frequency: string; duration: string }> }> }>;
+  pestTypes: Array<{ pestType: { _id: string; name: string }; solutions: Array<{ solution: { _id: string; name: string } }> }>;
   expanded: boolean;
   expandedPests: Set<string>;
-  expandedSolutions: Set<string>;
   onToggleCrop: (id: string) => void;
   onTogglePest: (id: string) => void;
-  onToggleSolution: (id: string) => void;
 }) {
+  const solutionCount = pestTypes.reduce((sum, pest) => sum + pest.solutions.length, 0);
+
   if (!expanded) {
     return (
       <button type="button" onClick={() => onToggleCrop(crop._id)} className="flex w-full items-center gap-3 p-4 hover:bg-muted/30 transition-colors">
@@ -265,7 +267,7 @@ function CropNode({
         <div className="flex-1 min-w-0">
           <div className="font-medium text-slate-900 truncate">{crop.name}</div>
           <div className="text-xs text-muted-foreground">
-            {pestTypes.length} pest type{pestTypes.length !== 1 ? "s" : ""} • {pestTypes.reduce((sum, p) => sum + p.solutions.length, 0)} solution{pestTypes.reduce((sum, p) => sum + p.solutions.length, 0) !== 1 ? "s" : ""} • {pestTypes.reduce((sum, p) => sum + p.solutions.reduce((s, sol) => s + sol.doses.length, 0), 0)} dose{pestTypes.reduce((sum, p) => sum + p.solutions.reduce((s, sol) => s + sol.doses.length, 0), 0) !== 1 ? "s" : ""}
+            {pestTypes.length} pest type{pestTypes.length !== 1 ? "s" : ""} • {solutionCount} solution{solutionCount !== 1 ? "s" : ""}
           </div>
         </div>
         <Button asChild variant="ghost" size="icon" className="h-8 w-8"><Link href={`/marketing-sales/setup/crops/${crop._id}`}><ArrowRight className="h-4 w-4" /></Link></Button>
@@ -281,7 +283,7 @@ function CropNode({
         <div className="flex-1 min-w-0">
           <div className="font-medium text-slate-900 truncate">{crop.name}</div>
           <div className="text-xs text-muted-foreground">
-            {pestTypes.length} pest type{pestTypes.length !== 1 ? "s" : ""} • {pestTypes.reduce((sum, p) => sum + p.solutions.length, 0)} solution{pestTypes.reduce((sum, p) => sum + p.solutions.length, 0) !== 1 ? "s" : ""} • {pestTypes.reduce((sum, p) => sum + p.solutions.reduce((s, sol) => s + sol.doses.length, 0), 0)} dose{pestTypes.reduce((sum, p) => sum + p.solutions.reduce((s, sol) => s + sol.doses.length, 0), 0) !== 1 ? "s" : ""}
+            {pestTypes.length} pest type{pestTypes.length !== 1 ? "s" : ""} • {solutionCount} solution{solutionCount !== 1 ? "s" : ""}
           </div>
         </div>
         <Button asChild variant="ghost" size="icon" className="h-8 w-8"><Link href={`/marketing-sales/setup/crops/${crop._id}`}><ArrowRight className="h-4 w-4" /></Link></Button>
@@ -298,42 +300,18 @@ function CropNode({
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600"><Bug className="h-4 w-4" /></div>
                 <div className="flex-1 min-w-0">
                   <div className="font-medium text-slate-900 truncate">{p.pestType.name}</div>
-                  <div className="text-xs text-muted-foreground">{p.solutions.length} solution{p.solutions.length !== 1 ? "s" : ""} • {p.solutions.reduce((sum, s) => sum + s.doses.length, 0)} dose{p.solutions.reduce((sum, s) => sum + s.doses.length, 0) !== 1 ? "s" : ""}</div>
+                  <div className="text-xs text-muted-foreground">{p.solutions.length} solution{p.solutions.length !== 1 ? "s" : ""}</div>
                 </div>
               </button>
 
               {pestExpanded && (
                 <div className="border-t bg-muted/20 pl-8">
-                  {p.solutions.map((s) => {
-                    const solutionId = s.solution._id;
-                    const solExpanded = expandedSolutions.has(solutionId);
-                    return (
-                      <motion.div key={solutionId} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
-                        <button type="button" onClick={() => onToggleSolution(solutionId)} className="flex w-full items-center gap-3 px-4 py-2 hover:bg-muted/30 transition-colors">
-                          <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${solExpanded ? "rotate-90" : ""}`} />
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><FlaskConical className="h-3.5 w-3.5" /></div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-sm font-medium text-slate-900 truncate">{s.solution.name}</div>
-                            <div className="text-xs text-muted-foreground">{s.doses.length} dose{s.doses.length !== 1 ? "s" : ""}</div>
-                          </div>
-                        </button>
-
-                        {solExpanded && s.doses.length > 0 && (
-                          <div className="border-t pl-6 py-2 space-y-1">
-                            {s.doses.map((dose) => (
-                              <div key={dose._id} className="flex items-center gap-3 px-3 py-1.5 rounded-lg bg-muted/30 text-sm">
-                                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-background text-xs font-semibold text-slate-600">D</div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="font-medium text-slate-900 truncate">{dose.amount} {dose.unit}</div>
-                                  <div className="text-[10px] text-muted-foreground">{dose.frequency} • {dose.duration}</div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </motion.div>
-                    );
-                  })}
+                  {p.solutions.map(({ solution }) => (
+                    <div key={solution._id} className="flex items-center gap-3 px-4 py-2">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><FlaskConical className="h-3.5 w-3.5" /></div>
+                      <div className="min-w-0 truncate text-sm font-medium text-slate-900">{solution.name}</div>
+                    </div>
+                  ))}
                 </div>
               )}
             </motion.div>

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
+import { toast } from "sonner";
 import {
   Search,
   Plus,
@@ -39,16 +40,10 @@ import {
 
 type Status = "active" | "inactive";
 
-interface Solution {
-  _id: string;
-  name: string;
-  status?: Status;
-}
-
 interface Dose {
   _id: string;
-  solutionId: string;
-  solutionName: string;
+  solutionId?: string | { _id: string; name: string } | null;
+  solutionName?: string;
   amount: number;
   unit: "ml/L" | "g/L";
   frequency: string;
@@ -69,7 +64,6 @@ interface ListResponse<T> {
 const PAGE_LIMIT = 15;
 
 const emptyDoseForm = {
-  solutionId: "",
   amount: "",
   unit: "ml/L" as "ml/L" | "g/L",
   frequency: "",
@@ -79,13 +73,11 @@ const emptyDoseForm = {
 
 export default function DosesPage() {
   const [doses, setDoses] = useState<Dose[]>([]);
-  const [solutions, setSolutions] = useState<Solution[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [search, setSearch] = useState("");
-  const [solutionFilter, setSolutionFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
 
@@ -126,14 +118,11 @@ export default function DosesPage() {
       const params: Record<string, any> = {
         page,
         limit: PAGE_LIMIT,
-        sort: "-createdAt",
+        sort: "amount",
       };
 
       if (search.trim()) {
         params.q = search.trim();
-      }
-      if (solutionFilter && solutionFilter !== "all") {
-        params.solutionId = solutionFilter;
       }
 
       const response = await api.get<ListResponse<Dose>>(
@@ -145,38 +134,15 @@ export default function DosesPage() {
       setTotal(response.data.total || 0);
     } catch (error) {
       console.error("Failed to load doses:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
-  }, [page, search, solutionFilter]);
-
-  const loadSolutions = useCallback(async () => {
-    try {
-      const response = await api.get<ListResponse<Solution>>(
-        "/marketing/solutions",
-        {
-          params: {
-            page: 1,
-            limit: 500,
-            sort: "name",
-            status: "active",
-          },
-        },
-      );
-      setSolutions(response.data.data || []);
-    } catch (error) {
-      console.error("Failed to load solutions:", error);
-    }
-  }, []);
+  }, [page, search]);
 
   useEffect(() => {
     loadDoses();
   }, [loadDoses]);
-
-  useEffect(() => {
-    loadSolutions();
-  }, [loadSolutions]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -187,7 +153,7 @@ export default function DosesPage() {
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [search, solutionFilter]);
+  }, [search]);
 
   const openCreateDose = () => {
     setEditingDose(null);
@@ -198,7 +164,6 @@ export default function DosesPage() {
   const openEditDose = (dose: Dose) => {
     setEditingDose(dose);
     setDoseForm({
-      solutionId: dose.solutionId,
       amount: String(dose.amount),
       unit: dose.unit,
       frequency: dose.frequency || "",
@@ -209,25 +174,21 @@ export default function DosesPage() {
   };
 
   const saveDose = async () => {
-    if (!doseForm.solutionId.trim()) {
-      alert("Solution is required.");
-      return;
-    }
     if (!doseForm.amount.trim()) {
-      alert("Dose amount is required.");
+      toast.error("Dose amount is required.");
       return;
     }
     const amount = Number(doseForm.amount);
     if (Number.isNaN(amount) || amount <= 0) {
-      alert("Dose amount must be a valid number greater than 0.");
+      toast.error("Dose amount must be a valid number greater than 0.");
       return;
     }
     if (!doseForm.frequency.trim()) {
-      alert("Frequency is required.");
+      toast.error("Frequency is required.");
       return;
     }
     if (!doseForm.duration.trim()) {
-      alert("Duration is required.");
+      toast.error("Duration is required.");
       return;
     }
 
@@ -235,7 +196,6 @@ export default function DosesPage() {
       setSaving(true);
 
       const payload = {
-        solutionId: doseForm.solutionId,
         amount,
         unit: doseForm.unit,
         frequency: doseForm.frequency.trim(),
@@ -244,7 +204,7 @@ export default function DosesPage() {
       };
 
       if (editingDose) {
-        await api.patch(
+        await api.put(
           `/marketing/solution-doses/${editingDose._id}`,
           payload,
         );
@@ -256,9 +216,10 @@ export default function DosesPage() {
       setEditingDose(null);
       setDoseForm(emptyDoseForm);
       await loadDoses();
+      toast.success(editingDose ? "Dose updated." : "Dose added.");
     } catch (error) {
       console.error("Failed to save dose:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -275,9 +236,10 @@ export default function DosesPage() {
       await api.delete(`/marketing/solution-doses/${deleteTarget.id}`);
       setDeleteTarget(null);
       await loadDoses();
+      toast.success("Dose deleted.");
     } catch (error) {
       console.error("Failed to delete:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setActionLoading(false);
     }
@@ -298,7 +260,7 @@ export default function DosesPage() {
                   Doses
                 </h1>
                 <p className="mt-0.5 text-sm text-slate-500">
-                  Manage treatment doses for all solutions.
+                  Manage reusable application instructions for every solution.
                 </p>
               </div>
             </div>
@@ -321,21 +283,6 @@ export default function DosesPage() {
                 className="pl-9"
               />
             </div>
-            <div className="min-w-[200px]">
-              <Select value={solutionFilter} onValueChange={setSolutionFilter}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All Solutions" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Solutions</SelectItem>
-                  {solutions.map((s) => (
-                    <SelectItem key={s._id} value={s._id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
           </div>
         </div>
 
@@ -349,7 +296,7 @@ export default function DosesPage() {
                     Dose
                   </th>
                   <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Solution
+                    Availability
                   </th>
                   <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Frequency
@@ -389,11 +336,11 @@ export default function DosesPage() {
                           No doses found
                         </p>
                         <p className="mt-1 text-sm text-slate-500">
-                          {search || solutionFilter
-                            ? "Try changing your search or filter."
+                          {search
+                            ? "Try changing your search."
                             : "Add your first dose to get started."}
                         </p>
-                        {!search && !solutionFilter && (
+                        {!search && (
                           <Button className="mt-5" onClick={openCreateDose}>
                             <Plus className="mr-2 h-4 w-4" />
                             Add Dose
@@ -422,7 +369,13 @@ export default function DosesPage() {
                       </td>
                       <td className="px-5 py-4">
                         <p className="text-sm font-medium text-slate-900">
-                          {dose.solutionName}
+                          {dose.solutionName ||
+                            (typeof dose.solutionId === "object"
+                              ? dose.solutionId?.name
+                              : "") ||
+                            (dose.solutionId
+                              ? "Legacy solution link"
+                              : "Any solution")}
                         </p>
                       </td>
                       <td className="px-5 py-4 text-sm text-slate-700">
@@ -531,31 +484,11 @@ export default function DosesPage() {
               </DialogTitle>
               <DialogDescription>
                 {editingDose
-                  ? "Update dose information."
-                  : "Create a new treatment dose."}
+                  ? "Update this reusable dose. Existing solution links are kept for history."
+                  : "Create a reusable dose that can be used with any solution."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-5 p-6">
-              <div>
-                <Label htmlFor="dose-solution">Solution <span className="text-red-500">*</span></Label>
-                <Select
-                  value={doseForm.solutionId}
-                  onValueChange={(value) =>
-                    setDoseForm((current) => ({ ...current, solutionId: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select solution..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {solutions.map((s) => (
-                      <SelectItem key={s._id} value={s._id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="dose-amount">Amount <span className="text-red-500">*</span></Label>

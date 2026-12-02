@@ -9,7 +9,7 @@ import {
   Bug,
   ChevronDown,
   ChevronRight,
-  Edit,
+  Droplets,
   FlaskConical,
   Leaf,
   Loader2,
@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { toast } from "sonner";
 
 import {
   Dialog,
@@ -72,7 +73,7 @@ interface Solution {
 
 interface Dose {
   _id: string;
-  solutionId: string;
+  solutionId?: string | null;
   amount: number;
   unit: "ml/L" | "g/L";
   frequency?: string;
@@ -116,6 +117,11 @@ interface SolutionListResponse {
 
 const PAGE_LIMIT = 100;
 
+const getErrorMessage = (error: any) =>
+  error?.response?.data?.message ||
+  error?.response?.data?.error ||
+  "Something went wrong. Please try again.";
+
 export default function CropConfigurationPage() {
   const params = useParams();
   const cropId = params.id as string;
@@ -137,15 +143,9 @@ export default function CropConfigurationPage() {
 
   const [pestTypeDialogOpen, setPestTypeDialogOpen] = useState(false);
   const [solutionDialogOpen, setSolutionDialogOpen] = useState(false);
-  const [doseDialogOpen, setDoseDialogOpen] = useState(false);
 
   const [selectedPestType, setSelectedPestType] =
     useState<PestTypeHierarchy | null>(null);
-
-  const [selectedSolution, setSelectedSolution] =
-    useState<SolutionHierarchy | null>(null);
-
-  const [selectedDose, setSelectedDose] = useState<Dose | null>(null);
 
   const [pestTypeSearch, setPestTypeSearch] = useState("");
   const [solutionSearch, setSolutionSearch] = useState("");
@@ -161,11 +161,6 @@ export default function CropConfigurationPage() {
     new Set(),
   );
 
-  const [doseAmount, setDoseAmount] = useState("");
-  const [doseUnit, setDoseUnit] = useState<"ml/L" | "g/L">("ml/L");
-  const [doseFrequency, setDoseFrequency] = useState("");
-  const [doseDuration, setDoseDuration] = useState("");
-
   const fetchHierarchy = useCallback(async () => {
     try {
       setLoading(true);
@@ -178,6 +173,7 @@ export default function CropConfigurationPage() {
       setHierarchy(response.data.data.pestTypes || []);
     } catch (error) {
       console.error("Failed to fetch crop hierarchy:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -200,6 +196,7 @@ export default function CropConfigurationPage() {
       setAvailablePestTypes(response.data.data || []);
     } catch (error) {
       console.error("Failed to fetch pest types:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLoadingPestTypes(false);
     }
@@ -222,6 +219,7 @@ export default function CropConfigurationPage() {
       setAvailableSolutions(response.data.data || []);
     } catch (error) {
       console.error("Failed to fetch solutions:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLoadingSolutions(false);
     }
@@ -252,33 +250,6 @@ export default function CropConfigurationPage() {
     }
   };
 
-  const openCreateDoseDialog = (solution: SolutionHierarchy) => {
-    setSelectedSolution(solution);
-    setSelectedDose(null);
-
-    setDoseAmount("");
-    setDoseUnit("ml/L");
-    setDoseFrequency("");
-    setDoseDuration("");
-
-    setDoseDialogOpen(true);
-  };
-
-  const openEditDoseDialog = (
-    solution: SolutionHierarchy,
-    dose: Dose,
-  ) => {
-    setSelectedSolution(solution);
-    setSelectedDose(dose);
-
-    setDoseAmount(String(dose.amount));
-    setDoseUnit(dose.unit);
-    setDoseFrequency(dose.frequency || "");
-    setDoseDuration(dose.duration || "");
-
-    setDoseDialogOpen(true);
-  };
-
   const assignPestType = async (pestTypeId: string) => {
     try {
       setSaving(true);
@@ -291,6 +262,7 @@ export default function CropConfigurationPage() {
       setPestTypeDialogOpen(false);
     } catch (error) {
       console.error("Failed to assign pest type:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -307,6 +279,7 @@ export default function CropConfigurationPage() {
       await fetchHierarchy();
     } catch (error) {
       console.error("Failed to remove pest type:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setDeleting(false);
     }
@@ -329,6 +302,7 @@ export default function CropConfigurationPage() {
       setSolutionDialogOpen(false);
     } catch (error) {
       console.error("Failed to assign solution:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -348,64 +322,7 @@ export default function CropConfigurationPage() {
       await fetchHierarchy();
     } catch (error) {
       console.error("Failed to remove solution:", error);
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const handleDoseSubmit = async () => {
-    if (!selectedSolution) return;
-
-    const amount = Number(doseAmount);
-
-    if (!doseAmount.trim() || Number.isNaN(amount) || amount <= 0) {
-      return;
-    }
-
-    try {
-      setSaving(true);
-
-      const payload = {
-        amount,
-        unit: doseUnit,
-        frequency: doseFrequency.trim(),
-        duration: doseDuration.trim(),
-      };
-
-      if (selectedDose) {
-        await api.patch(
-          `/marketing/solutions/${selectedSolution.solution._id}/doses/${selectedDose._id}`,
-          payload,
-        );
-      } else {
-        await api.post(
-          `/marketing/solutions/${selectedSolution.solution._id}/doses`,
-          payload,
-        );
-      }
-
-      await fetchHierarchy();
-
-      setDoseDialogOpen(false);
-      setSelectedDose(null);
-    } catch (error) {
-      console.error("Failed to save dose:", error);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const removeDose = async (dose: Dose) => {
-    try {
-      setDeleting(true);
-
-      await api.delete(
-        `/marketing/solutions/${dose.solutionId}/doses/${dose._id}`,
-      );
-
-      await fetchHierarchy();
-    } catch (error) {
-      console.error("Failed to remove dose:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setDeleting(false);
     }
@@ -500,7 +417,7 @@ export default function CropConfigurationPage() {
           </p>
 
           <Button asChild className="mt-5">
-            <Link href="/marketing/setup/crops">
+            <Link href="/marketing-sales/setup/crops">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Crops
             </Link>
@@ -525,7 +442,7 @@ export default function CropConfigurationPage() {
           <ChevronRight className="h-4 w-4" />
 
           <Link
-            href="/marketing/setup/crops"
+            href="/marketing-sales/setup/crops"
             className="hover:text-foreground"
           >
             Crops
@@ -548,15 +465,23 @@ export default function CropConfigurationPage() {
               </h1>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                Configure pest types, solutions and treatment doses.
+                Connect pest types and solutions. Doses are managed separately.
               </p>
             </div>
           </div>
 
-          <Button onClick={openPestTypeDialog}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Pest Type
-          </Button>
+          <div className="flex gap-2">
+            <Button asChild variant="outline">
+              <Link href="/marketing-sales/setup/doses">
+                <Droplets className="mr-2 h-4 w-4" />
+                Dose Library
+              </Link>
+            </Button>
+            <Button onClick={openPestTypeDialog}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Pest Type
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -579,7 +504,7 @@ export default function CropConfigurationPage() {
 
         <SummaryCard
           icon={<span className="text-xs font-bold">D</span>}
-          label="Doses"
+          label="Legacy dose links"
           value={hierarchy.reduce(
             (total, pest) =>
               total +
@@ -621,7 +546,7 @@ export default function CropConfigurationPage() {
             </h3>
 
             <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-              Add a pest type to start configuring solutions and doses for
+              Add a pest type to start configuring solutions for
               this crop.
             </p>
 
@@ -785,21 +710,10 @@ export default function CropConfigurationPage() {
                                     <div className="text-xs text-muted-foreground">
                                       {solutionItem.doses.length}{" "}
                                       {solutionItem.doses.length === 1
-                                        ? "dose"
-                                        : "doses"}
+                                        ? "legacy dose link"
+                                        : "legacy dose links"}
                                     </div>
                                   </button>
-
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                      openCreateDoseDialog(solutionItem)
-                                    }
-                                  >
-                                    <Plus className="mr-1.5 h-3.5 w-3.5" />
-                                    Dose
-                                  </Button>
 
                                   <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
@@ -832,33 +746,27 @@ export default function CropConfigurationPage() {
 
                                 {solutionExpanded && (
                                   <div className="border-t px-4 py-3">
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                      <p className="text-xs text-muted-foreground">
+                                        Legacy dose records (read-only)
+                                      </p>
+                                      <Button asChild variant="outline" size="sm">
+                                        <Link href="/marketing-sales/setup/doses">
+                                          <Droplets className="mr-1.5 h-3.5 w-3.5" />
+                                          Open dose library
+                                        </Link>
+                                      </Button>
+                                    </div>
                                     {solutionItem.doses.length === 0 ? (
                                       <div className="rounded-md border border-dashed px-4 py-6 text-center">
                                         <p className="text-xs text-muted-foreground">
-                                          No doses configured.
+                                          No legacy dose records are linked to this solution.
                                         </p>
-
-                                        <Button
-                                          variant="ghost"
-                                          size="sm"
-                                          className="mt-2"
-                                          onClick={() =>
-                                            openCreateDoseDialog(
-                                              solutionItem,
-                                            )
-                                          }
-                                        >
-                                          <Plus className="mr-1.5 h-3.5 w-3.5" />
-                                          Add Dose
-                                        </Button>
                                       </div>
                                     ) : (
                                       <div className="space-y-2">
                                         {solutionItem.doses.map((dose) => (
-                                          <div
-                                            key={dose._id}
-                                            className="flex items-center gap-3 rounded-md border bg-muted/20 px-3 py-2.5"
-                                          >
+                                          <div key={dose._id} className="flex items-center gap-3 rounded-md border bg-muted/20 px-3 py-2.5">
                                             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-background text-xs font-semibold">
                                               D
                                             </div>
@@ -884,32 +792,6 @@ export default function CropConfigurationPage() {
                                                 )}
                                               </div>
                                             </div>
-
-                                            <Button
-                                              variant="ghost"
-                                              size="icon"
-                                              className="h-8 w-8"
-                                              onClick={() =>
-                                                openEditDoseDialog(
-                                                  solutionItem,
-                                                  dose,
-                                                )
-                                              }
-                                            >
-                                              <Edit className="h-3.5 w-3.5" />
-                                            </Button>
-
-                                            <Button
-                                              variant="ghost"
-                                              size="icon"
-                                              className="h-8 w-8 text-destructive hover:text-destructive"
-                                              disabled={deleting}
-                                              onClick={() =>
-                                                removeDose(dose)
-                                              }
-                                            >
-                                              <Trash2 className="h-3.5 w-3.5" />
-                                            </Button>
                                           </div>
                                         ))}
                                       </div>
@@ -1104,113 +986,6 @@ export default function CropConfigurationPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dose Dialog */}
-      <Dialog open={doseDialogOpen} onOpenChange={setDoseDialogOpen}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>
-              {selectedDose ? "Edit Dose" : "Add Dose"}
-            </DialogTitle>
-
-            <DialogDescription>
-              Configure the treatment dose for{" "}
-              <span className="font-medium text-foreground">
-                {selectedSolution?.solution.name}
-              </span>
-              .
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-5 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="dose-amount">Amount</Label>
-
-              <Input
-                id="dose-amount"
-                type="number"
-                min="0"
-                step="any"
-                value={doseAmount}
-                onChange={(event) =>
-                  setDoseAmount(event.target.value)
-                }
-                placeholder="e.g. 5"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label>Unit</Label>
-
-              <Select
-                value={doseUnit}
-                onValueChange={(value: "ml/L" | "g/L") =>
-                  setDoseUnit(value)
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-
-                <SelectContent>
-                  <SelectItem value="ml/L">ml/L</SelectItem>
-                  <SelectItem value="g/L">g/L</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="dose-frequency">Frequency</Label>
-
-              <Input
-                id="dose-frequency"
-                value={doseFrequency}
-                onChange={(event) =>
-                  setDoseFrequency(event.target.value)
-                }
-                placeholder="e.g. Once every 7 days"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="dose-duration">Duration</Label>
-
-              <Input
-                id="dose-duration"
-                value={doseDuration}
-                onChange={(event) =>
-                  setDoseDuration(event.target.value)
-                }
-                placeholder="e.g. 3 weeks"
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={saving}
-              onClick={() => setDoseDialogOpen(false)}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              disabled={
-                saving ||
-                !doseAmount.trim() ||
-                Number(doseAmount) <= 0
-              }
-              onClick={handleDoseSubmit}
-            >
-              {saving
-                ? "Saving..."
-                : selectedDose
-                  ? "Save Changes"
-                  : "Add Dose"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

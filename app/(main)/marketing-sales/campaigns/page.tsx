@@ -16,9 +16,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Trash2, Plus, Search, Eye, Edit, Calendar, Target, Gift, AlertTriangle, Play, Pause, StopCircle, Send, Phone, MessageSquare, Mail } from "lucide-react";
+import { Loader2, Trash2, Plus, Search, Eye, Calendar, Target, Gift, AlertTriangle, Play, Pause, StopCircle, Send, Phone, MessageSquare, Mail } from "lucide-react";
 
-type CampaignChannel = "SMS" | "VOICE" | "WHATSAPP" | "EMAIL";
+type CampaignChannel = "sms" | "voice" | "whatsapp" | "email";
 type CampaignStatus = "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "CANCELLED" | "PAUSED";
 type CampaignTriggerType = "MANUAL" | "SCHEDULED" | "RECURRING";
 
@@ -27,7 +27,7 @@ type Campaign = {
   name: string;
   description?: string;
   targetType: "PRESCRIPTION_FARMERS" | "ALL_FARMERS" | "CUSTOM_LIST";
-  targetFilters: {
+  targetFilters?: {
     cropIds?: string[];
     pestTypeIds?: string[];
     solutionIds?: string[];
@@ -72,7 +72,7 @@ type Campaign = {
 const STATUS_LABELS: Record<CampaignStatus, string> = {
   DRAFT: "Draft",
   SCHEDULED: "Scheduled",
-  RUNNING: "Running",
+  RUNNING: "Tracking",
   COMPLETED: "Completed",
   CANCELLED: "Cancelled",
   PAUSED: "Paused",
@@ -109,6 +109,10 @@ function formatDate(dateStr?: string) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function formatNumber(value?: number) {
+  return (value || 0).toLocaleString();
 }
 
 function getStatusBadge(status: CampaignStatus) {
@@ -174,7 +178,10 @@ export default function CampaignsListPage() {
   );
 
   async function handleAction(campaign: Campaign, action: "start" | "pause" | "resume" | "cancel" | "complete") {
-    if (!confirm(`Are you sure you want to ${action} this campaign?`)) return;
+      const confirmation = action === "start"
+        ? "Start tracking this campaign? No messages will be sent."
+        : `Are you sure you want to ${action} this campaign?`;
+      if (!confirm(confirmation)) return;
     try {
       setActionLoading(campaign._id);
       let res;
@@ -183,7 +190,14 @@ export default function CampaignsListPage() {
       } else {
         res = await api.post(`/campaigns/${campaign._id}/${action}`);
       }
-      toast.success(`Campaign ${action}ed successfully`);
+      const successMessage: Record<typeof action, string> = {
+        start: "Campaign tracking started",
+        pause: "Campaign paused",
+        resume: "Campaign resumed",
+        cancel: "Campaign cancelled",
+        complete: "Campaign completed",
+      };
+      toast.success(successMessage[action]);
       setData((d) => d.map((c) => (c._id === campaign._id ? res.data.data : c)));
     } catch (err: any) {
       console.error(err);
@@ -221,7 +235,7 @@ export default function CampaignsListPage() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight">Campaigns</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Multi-channel campaigns targeting farmers from prescription data.
+              Configure and track campaigns for farmers. Message delivery will be added when providers are connected.
             </p>
           </div>
           <Button asChild>
@@ -232,10 +246,15 @@ export default function CampaignsListPage() {
           </Button>
         </div>
 
+        <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <p>Campaigns currently track configuration and status only. Starting does not send messages, and saved start times will not run automatically.</p>
+        </div>
+
         {/* Stats */}
         <div className="grid gap-4 md:grid-cols-4">
           <StatCard icon={<Target className="h-4 w-4" />} label="Total Campaigns" value={total} color="text-blue-600 bg-blue-50" />
-          <StatCard icon={<Play className="h-4 w-4" />} label="Running" value={data.filter((c) => c.status === "RUNNING").length} color="text-emerald-600 bg-emerald-50" />
+          <StatCard icon={<Play className="h-4 w-4" />} label="Tracking" value={data.filter((c) => c.status === "RUNNING").length} color="text-emerald-600 bg-emerald-50" />
           <StatCard icon={<Pause className="h-4 w-4" />} label="Paused" value={data.filter((c) => c.status === "PAUSED").length} color="text-amber-600 bg-amber-50" />
           <StatCard icon={<StopCircle className="h-4 w-4" />} label="Completed" value={data.filter((c) => c.status === "COMPLETED").length} color="text-green-600 bg-green-50" />
         </div>
@@ -259,7 +278,7 @@ export default function CampaignsListPage() {
               />
             </div>
             <div className="min-w-[180px]">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
                 <SelectTrigger>
                   <SelectValue placeholder="All Status" />
                 </SelectTrigger>
@@ -267,7 +286,7 @@ export default function CampaignsListPage() {
                   <SelectItem value="ALL">All Status</SelectItem>
                   <SelectItem value="DRAFT">Draft</SelectItem>
                   <SelectItem value="SCHEDULED">Scheduled</SelectItem>
-                  <SelectItem value="RUNNING">Running</SelectItem>
+                  <SelectItem value="RUNNING">Tracking</SelectItem>
                   <SelectItem value="COMPLETED">Completed</SelectItem>
                   <SelectItem value="CANCELLED">Cancelled</SelectItem>
                   <SelectItem value="PAUSED">Paused</SelectItem>
@@ -275,7 +294,7 @@ export default function CampaignsListPage() {
               </Select>
             </div>
             <div className="min-w-[180px]">
-              <Select value={triggerFilter} onValueChange={setTriggerFilter}>
+              <Select value={triggerFilter} onValueChange={(value) => setTriggerFilter(value as typeof triggerFilter)}>
                 <SelectTrigger>
                   <SelectValue placeholder="All Triggers" />
                 </SelectTrigger>
@@ -378,13 +397,13 @@ export default function CampaignsListPage() {
                                 {campaign.targetType === "PRESCRIPTION_FARMERS" ? "Prescription Farmers" :
                                  campaign.targetType === "ALL_FARMERS" ? "All Farmers" : "Custom List"}
                               </span>
-                              {campaign.targetFilters.cropIds && campaign.targetFilters.cropIds.length > 0 && (
+                              {campaign.targetFilters?.cropIds && campaign.targetFilters.cropIds.length > 0 && (
                                 <span className="inline-flex items-center gap-1 text-xs text-slate-600 bg-green-50 px-2 py-0.5 rounded">
                                   <Gift className="h-3 w-3" />
                                   {campaign.targetFilters.cropIds.length} Crop(s)
                                 </span>
                               )}
-                              <div className="text-xs text-slate-500">Reach: ~{campaign.estimatedReach} farmers</div>
+                              <div className="text-xs text-slate-500">Reach: {formatNumber(campaign.estimatedReach)} farmers</div>
                             </div>
                           </td>
                           <td className="px-5 py-4">
@@ -398,15 +417,15 @@ export default function CampaignsListPage() {
                           <td className="px-5 py-4">{getStatusBadge(campaign.status)}</td>
                           <td className="px-5 py-4 text-sm text-slate-700">
                             <div className="space-y-1">
-                              <div className="text-xs text-slate-500">Total: {campaign.stats.totalTargets}</div>
+                              <div className="text-xs text-slate-500">Audience: {formatNumber(campaign.stats?.totalTargets ?? campaign.estimatedReach)}</div>
                               {campaign.channels.sms.enabled && (
-                                <div className="text-xs text-slate-500">SMS: {campaign.stats.sms.sent}/{campaign.stats.totalTargets}</div>
+                                <div className="text-xs text-slate-500">SMS recorded: {formatNumber(campaign.stats?.sms?.sent)}</div>
                               )}
                               {campaign.channels.voice.enabled && (
-                                <div className="text-xs text-slate-500">Voice: {campaign.stats.voice.answered}/{campaign.stats.totalTargets}</div>
+                                <div className="text-xs text-slate-500">Voice answered: {formatNumber(campaign.stats?.voice?.answered)}</div>
                               )}
                               {campaign.channels.whatsapp.enabled && (
-                                <div className="text-xs text-slate-500">WA: {campaign.stats.whatsapp.delivered}/{campaign.stats.totalTargets}</div>
+                                <div className="text-xs text-slate-500">WA delivered: {formatNumber(campaign.stats?.whatsapp?.delivered)}</div>
                               )}
                             </div>
                           </td>
@@ -445,8 +464,9 @@ export default function CampaignsListPage() {
                                   size="sm"
                                   onClick={() => handleAction(campaign, "start")}
                                   disabled={actionLoading === campaign._id}
+                                  title="Start tracking; no messages will be sent"
                                 >
-                                  <Play className="h-3.5 w-3.5" />
+                                  <Play className="mr-1 h-3.5 w-3.5" /> Track
                                 </Button>
                               )}
                               {campaign.status === "SCHEDULED" && (
@@ -455,8 +475,9 @@ export default function CampaignsListPage() {
                                   size="sm"
                                   onClick={() => handleAction(campaign, "start")}
                                   disabled={actionLoading === campaign._id}
+                                  title="Start tracking; no messages will be sent"
                                 >
-                                  <Play className="h-3.5 w-3.5" />
+                                  <Play className="mr-1 h-3.5 w-3.5" /> Track
                                 </Button>
                               )}
                               {campaign.status === "RUNNING" && (
@@ -465,6 +486,8 @@ export default function CampaignsListPage() {
                                   size="sm"
                                   onClick={() => handleAction(campaign, "pause")}
                                   disabled={actionLoading === campaign._id}
+                                  title="Pause tracking"
+                                  aria-label="Pause tracking"
                                 >
                                   <Pause className="h-3.5 w-3.5" />
                                 </Button>
@@ -475,6 +498,8 @@ export default function CampaignsListPage() {
                                   size="sm"
                                   onClick={() => handleAction(campaign, "resume")}
                                   disabled={actionLoading === campaign._id}
+                                  title="Resume tracking"
+                                  aria-label="Resume tracking"
                                 >
                                   <Play className="h-3.5 w-3.5" />
                                 </Button>
@@ -485,6 +510,8 @@ export default function CampaignsListPage() {
                                   size="sm"
                                   onClick={() => handleAction(campaign, "cancel")}
                                   disabled={actionLoading === campaign._id}
+                                  title="Cancel campaign"
+                                  aria-label="Cancel campaign"
                                 >
                                   <StopCircle className="h-3.5 w-3.5 text-red-600" />
                                 </Button>
@@ -495,6 +522,8 @@ export default function CampaignsListPage() {
                                   size="sm"
                                   onClick={() => handleAction(campaign, "complete")}
                                   disabled={actionLoading === campaign._id}
+                                  title="Complete campaign"
+                                  aria-label="Complete campaign"
                                 >
                                   <StopCircle className="h-3.5 w-3.5 text-green-600" />
                                 </Button>

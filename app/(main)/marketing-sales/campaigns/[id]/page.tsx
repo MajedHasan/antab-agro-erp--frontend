@@ -1,478 +1,407 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { useParams } from "next/navigation";
-import { Link } from "next/link";
+import Link from "next/link";
 import api from "@/lib/api";
 import { toast } from "sonner";
+import { useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
-  ArrowLeft,
-  Send,
-  AlertCircle,
-  CheckCircle,
-  CircleAlert,
-  Clock3,
-  User,
-  Smartphone,
-  MessageSquare,
-  Target,
-  Gift,
-  Calendar,
-  Users,
-  MapPin,
-  UserRound,
-  Eye,
-  Edit,
-  ExternalLink,
-  Loader2,
   AlertTriangle,
+  ArrowLeft,
+  CheckCircle,
+  Clock3,
+  Edit,
+  Loader2,
+  Mail,
+  MessageSquare,
+  Pause,
+  Phone,
+  Play,
+  Send,
+  Target,
+  Users,
+  XCircle,
 } from "lucide-react";
 
-type RewardType = "PRODUCT" | "POINTS" | "OTHER";
+type ChannelStats = {
+  sent?: number;
+  delivered?: number;
+  failed?: number;
+  pending?: number;
+  initiated?: number;
+  answered?: number;
+  read?: number;
+  opened?: number;
+  clicked?: number;
+  deliveryRate?: number;
+  readRate?: number;
+  openRate?: number;
+  clickRate?: number;
+  answerRate?: number;
+};
+
+type CampaignChannel = {
+  enabled: boolean;
+  sequences: Array<{
+    _id?: string;
+    order: number;
+    delayMinutes: number;
+    isActive: boolean;
+    content: {
+      sms?: { message?: string };
+      voice?: { script?: string; language?: string };
+      whatsapp?: { message?: string; mediaUrl?: string };
+      email?: { subject?: string; htmlContent?: string };
+    };
+  }>;
+};
 
 interface Campaign {
   _id: string;
   name: string;
   description?: string;
-  startDate: string;
-  endDate: string;
-  paymentDueDate: string;
-  isActive: boolean;
-  rewardType: RewardType;
-  rewardQuantity?: number;
-  targetZoneIds?: string[];
-  targetRegionIds?: string[];
-  targetAreaIds?: string[];
-  targetTerritoryIds?: string[];
-  maxWinners?: number;
-  maxTimesPerDealer?: number;
+  targetType: string;
+  estimatedReach: number;
+  audienceSegments?: Array<{
+    operator: string;
+    filters: {
+      cropIds?: string[];
+      pestTypeIds?: string[];
+      solutionIds?: string[];
+      doseIds?: string[];
+      dateFrom?: string;
+      dateTo?: string;
+      smsStatus?: string[];
+    };
+  }>;
+  channels: {
+    sms: CampaignChannel;
+    voice: CampaignChannel;
+    whatsapp: CampaignChannel;
+    email: CampaignChannel;
+  };
+  triggerType: string;
+  scheduledAt?: string;
+  endDate?: string;
+  recurringPattern?: {
+    frequency: string;
+    interval: number;
+    endDate?: string;
+  };
+  status: "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "CANCELLED" | "PAUSED";
   createdAt?: string;
   updatedAt?: string;
+  stats?: {
+    totalTargets?: number;
+    sms?: ChannelStats;
+    voice?: ChannelStats;
+    whatsapp?: ChannelStats;
+    email?: ChannelStats;
+  };
 }
 
-const REWARD_TYPE_LABELS: Record<RewardType, string> = {
-  PRODUCT: "Product",
-  POINTS: "Points",
-  OTHER: "Other",
-};
-
-const REWARD_TYPE_COLORS: Record<RewardType, string> = {
-  PRODUCT: "bg-blue-100 text-blue-700 border-blue-200",
-  POINTS: "bg-purple-100 text-purple-700 border-purple-200",
-  OTHER: "bg-slate-100 text-slate-700 border-slate-200",
-};
-
-const REWARD_TYPE_ICONS: Record<RewardType, React.ReactNode> = {
-  PRODUCT: <Gift className="h-4 w-4" />,
-  POINTS: <Target className="h-4 w-4" />,
-  OTHER: <AlertTriangle className="h-4 w-4" />,
-};
-
-function formatDate(dateStr?: string) {
-  if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+interface CampaignReport {
+  campaign: Campaign;
+  summary: {
+    totalTargets: number;
+  };
+  channels: {
+    sms: ChannelStats;
+    voice: ChannelStats;
+    whatsapp: ChannelStats;
+    email: ChannelStats;
+  };
 }
 
-function getStatusBadge(isActive: boolean) {
-  return isActive ? (
-    <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
-      Active
-    </Badge>
-  ) : (
-    <Badge variant="outline" className="bg-slate-100 text-slate-600 border-slate-200">
-      Inactive
-    </Badge>
+const CHANNELS = [
+  { key: "sms", label: "SMS", Icon: Send, primary: "sent", secondary: "delivered" },
+  { key: "whatsapp", label: "WhatsApp", Icon: MessageSquare, primary: "sent", secondary: "delivered" },
+  { key: "email", label: "Email", Icon: Mail, primary: "sent", secondary: "opened" },
+  { key: "voice", label: "Voice", Icon: Phone, primary: "initiated", secondary: "answered" },
+] as const;
+
+const STATUS_LABELS: Record<Campaign["status"], string> = {
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  RUNNING: "Tracking",
+  PAUSED: "Paused",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+function formatDate(value?: string) {
+  if (!value) return "Not set";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Not set"
+    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function formatNumber(value?: number) {
+  return (value || 0).toLocaleString();
+}
+
+function StatCard({ label, value, detail }: { label: string; value: string | number; detail: string }) {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <p className="mt-1 text-2xl font-semibold">{typeof value === "number" ? formatNumber(value) : value}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+      </CardContent>
+    </Card>
   );
 }
 
 export default function CampaignViewPage() {
-  const params = useParams();
-  const id = params.id as string;
-
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+  const [report, setReport] = useState<CampaignReport | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
 
-  useEffect(() => {
-    if (!id) return;
-    loadCampaign();
-  }, [id]);
-
-  const loadCampaign = async () => {
+  const loadReport = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await api.get(`/special-offers/${id}`);
-      setCampaign(res.data.data);
-    } catch (err: any) {
-      console.error("Failed to load campaign:", err);
-      setError(err.response?.data?.message || "Failed to load campaign");
-      toast.error("Failed to load campaign");
+      const response = await api.get(`/campaigns/${id}/report`);
+      setReport(response.data.data);
+    } catch (error: any) {
+      console.error("Failed to load campaign report:", error);
+      toast.error(error.response?.data?.message || "Failed to load campaign");
+      setReport(null);
     } finally {
       setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (id) void loadReport();
+  }, [id, loadReport]);
+
+  const runAction = async (action: "start" | "pause" | "resume" | "complete" | "cancel") => {
+    if (!report) return;
+    const message = action === "start"
+      ? "Start tracking this campaign? No messages will be sent."
+      : `Are you sure you want to ${action} this campaign?`;
+    if (!window.confirm(message)) return;
+
+    try {
+      setActionLoading(true);
+      await api.post(`/campaigns/${id}/${action}`, action === "cancel" ? { reason: "Cancelled by user" } : {});
+      toast.success(action === "start" ? "Campaign tracking started" : `Campaign ${action}ed`);
+      await loadReport();
+    } catch (error: any) {
+      console.error(`Failed to ${action} campaign:`, error);
+      toast.error(error.response?.data?.message || `Failed to ${action} campaign`);
+    } finally {
+      setActionLoading(false);
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 p-6 flex items-center justify-center">
-        <div className="flex items-center gap-3 text-lg text-slate-600">
-          <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-          Loading campaign...
-        </div>
+      <div className="flex min-h-[60vh] items-center justify-center gap-2 text-slate-600">
+        <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+        Loading campaign report...
       </div>
     );
   }
 
-  if (error || !campaign) {
+  if (!report) {
     return (
-      <div className="min-h-screen bg-slate-50 p-6 flex items-center justify-center">
-        <div className="text-center">
-          <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
-          <h2 className="mt-4 text-xl font-semibold">Campaign Not Found</h2>
-          <p className="mt-2 text-sm text-muted-foreground">{error || "The campaign could not be found."}</p>
-          <Button asChild className="mt-6">
-            <Link href="/marketing-sales/campaigns">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to List
-            </Link>
-          </Button>
-        </div>
+      <div className="mx-auto max-w-xl p-8 text-center">
+        <XCircle className="mx-auto h-10 w-10 text-red-500" />
+        <h1 className="mt-3 text-xl font-semibold">Campaign not found</h1>
+        <Button asChild className="mt-5">
+          <Link href="/marketing-sales/campaigns">Back to campaigns</Link>
+        </Button>
       </div>
     );
   }
 
-  const c = campaign;
+  const campaign = report.campaign;
+  const canStart = campaign.status === "DRAFT" || campaign.status === "SCHEDULED";
+  const canPause = campaign.status === "RUNNING";
+  const canResume = campaign.status === "PAUSED";
+  const canFinish = canPause || canResume;
+  const enabledChannels = CHANNELS.filter(({ key }) => campaign.channels?.[key]?.enabled);
+  const sequenceCount = enabledChannels.reduce(
+    (total, { key }) => total + (campaign.channels[key].sequences?.length || 0),
+    0,
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Header */}
+      <div className="mx-auto max-w-7xl space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" onClick={() => window.history.back()}>
-              <ArrowLeft className="h-5 w-5" />
+          <div className="flex items-start gap-3">
+            <Button variant="outline" size="icon" asChild>
+              <Link href="/marketing-sales/campaigns" aria-label="Back to campaigns">
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
             </Button>
             <div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <span>Marketing</span>
-                <span>/</span>
-                <span>Campaigns</span>
-                <span>/</span>
-                <span>View</span>
-              </div>
-              <h1 className="text-2xl font-semibold tracking-tight">Campaign Details</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Review the complete campaign configuration and status.
-              </p>
+              <p className="text-sm text-muted-foreground">Marketing / Campaigns / Report</p>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight">{campaign.name}</h1>
+              {campaign.description && <p className="mt-1 text-sm text-muted-foreground">{campaign.description}</p>}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="outline" className="px-3 py-1">{STATUS_LABELS[campaign.status]}</Badge>
             <Button variant="outline" asChild>
               <Link href={`/marketing-sales/campaigns/${id}/edit`}>
-                <Edit className="mr-2 h-4 w-4" />
-                Edit
+                <Edit className="mr-2 h-4 w-4" /> Edit
               </Link>
             </Button>
-            <Button variant="outline" asChild>
-              <Link href="/marketing-sales/campaigns">
-                <ExternalLink className="mr-2 h-4 w-4" />
-                Back to List
-              </Link>
-            </Button>
+            {canStart && <Button onClick={() => runAction("start")} disabled={actionLoading}>
+              {actionLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+              Start tracking
+            </Button>}
+            {canPause && <Button variant="outline" onClick={() => runAction("pause")} disabled={actionLoading}>
+              <Pause className="mr-2 h-4 w-4" /> Pause tracking
+            </Button>}
+            {canResume && <Button onClick={() => runAction("resume")} disabled={actionLoading}>
+              <Play className="mr-2 h-4 w-4" /> Resume tracking
+            </Button>}
+            {canFinish && <>
+              <Button variant="outline" onClick={() => runAction("complete")} disabled={actionLoading}>
+                <CheckCircle className="mr-2 h-4 w-4" /> Complete
+              </Button>
+              <Button variant="outline" onClick={() => runAction("cancel")} disabled={actionLoading}>
+                <XCircle className="mr-2 h-4 w-4" /> Cancel
+              </Button>
+            </>}
           </div>
         </div>
 
-        {/* Status Banner */}
-        <Card className={
-          c.isActive ? "border-emerald-200 bg-emerald-50" :
-          "border-slate-200 bg-slate-50"
-        }>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className={
-                c.isActive ? "bg-emerald-100 text-emerald-700" :
-                "bg-slate-100 text-slate-700"
-              } className="flex h-10 w-10 items-center justify-center rounded-lg">
-                <Target className="h-5 w-5" />
-              </div>
-              <div className="flex-1">
-                <div className="text-sm font-medium text-slate-900">
-                  Status: {getStatusBadge(c.isActive)}
+        <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <p>
+            <strong>Delivery and scheduling are not connected.</strong> Starting updates tracking status only; scheduled times will not start automatically and no SMS, WhatsApp, email, or voice messages are sent.
+          </p>
+        </div>
+
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label="Estimated audience" value={report.summary.totalTargets} detail="Unique farmers in the selected audience" />
+          <StatCard label="Enabled channels" value={enabledChannels.length} detail="Configured channel types" />
+          <StatCard label="Message sequences" value={sequenceCount} detail="Steps configured for this campaign" />
+          <StatCard label="Tracking status" value={STATUS_LABELS[campaign.status]} detail="Campaign workflow state" />
+        </section>
+
+        <section className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Target className="h-5 w-5 text-emerald-600" />Campaign setup</CardTitle>
+              <CardDescription>Audience, timing, and current tracking state.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div><p className="text-xs text-muted-foreground">Target</p><p className="mt-1 font-medium">{campaign.targetType.replace(/_/g, " ")}</p></div>
+              <div><p className="text-xs text-muted-foreground">Trigger</p><p className="mt-1 font-medium">{campaign.triggerType}</p></div>
+              <div><p className="text-xs text-muted-foreground">Scheduled start</p><p className="mt-1 font-medium">{formatDate(campaign.scheduledAt)}</p></div>
+              <div><p className="text-xs text-muted-foreground">Campaign end date</p><p className="mt-1 font-medium">{formatDate(campaign.endDate)}</p></div>
+              {campaign.recurringPattern && <div><p className="text-xs text-muted-foreground">Repeat schedule</p><p className="mt-1 font-medium">{campaign.recurringPattern.frequency} · every {campaign.recurringPattern.interval}</p></div>}
+              <div><p className="text-xs text-muted-foreground">Created</p><p className="mt-1 flex items-center gap-1 font-medium"><Clock3 className="h-4 w-4 text-slate-400" />{formatDate(campaign.createdAt)}</p></div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-emerald-600" />Audience segments</CardTitle>
+              <CardDescription>Prescription filters used to estimate this audience.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {campaign.audienceSegments?.length ? campaign.audienceSegments.map((segment, index) => (
+                <div key={index} className="rounded-lg border p-3">
+                  <p className="font-medium">Segment {index + 1} <span className="text-xs text-muted-foreground">({segment.operator})</span></p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {[
+                      segment.filters.cropIds?.length ? `${segment.filters.cropIds.length} crops` : null,
+                      segment.filters.pestTypeIds?.length ? `${segment.filters.pestTypeIds.length} pest types` : null,
+                      segment.filters.solutionIds?.length ? `${segment.filters.solutionIds.length} solutions` : null,
+                      segment.filters.doseIds?.length ? `${segment.filters.doseIds.length} doses` : null,
+                    ].filter(Boolean).join(" · ") || "No crop, pest, solution, or dose filters"}
+                  </p>
+                  {(segment.filters.dateFrom || segment.filters.dateTo) && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Prescription dates: {formatDate(segment.filters.dateFrom)} – {formatDate(segment.filters.dateTo)}
+                    </p>
+                  )}
                 </div>
-                <div className="mt-1 text-sm text-slate-600">
-                  {c.isActive
-                    ? "This campaign is active and visible to targeted dealers."
-                    : "This campaign is inactive and not visible to dealers."}
-                </div>
-              </div>
-            </div>
+              )) : <p className="text-sm text-muted-foreground">No prescription segments configured.</p>}
+            </CardContent>
+          </Card>
+        </section>
+
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-xl font-semibold">Channel summary</h2>
+            <p className="text-sm text-muted-foreground">Channel-specific metrics stay separate; counters remain zero until provider data is connected.</p>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {enabledChannels.map(({ key, label, Icon, primary, secondary }) => {
+              const stats = report.channels[key];
+              return (
+                <Card key={key}>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center gap-2 text-base"><Icon className="h-4 w-4 text-emerald-600" />{label}</CardTitle>
+                  </CardHeader>
+                  <CardContent className="grid grid-cols-2 gap-3 text-sm">
+                    <div><p className="text-muted-foreground">{primary === "initiated" ? "Calls initiated" : "Sent"}</p><p className="text-lg font-semibold">{formatNumber(stats[primary])}</p></div>
+                    <div><p className="text-muted-foreground">{secondary === "answered" ? "Answered" : secondary === "opened" ? "Opened" : "Delivered"}</p><p className="text-lg font-semibold">{formatNumber(stats[secondary])}</p></div>
+                    <div><p className="text-muted-foreground">Failed</p><p>{formatNumber(stats.failed)}</p></div>
+                    <div><p className="text-muted-foreground">Pending</p><p>{formatNumber(stats.pending)}</p></div>
+                    {key === "whatsapp" && <div><p className="text-muted-foreground">Read</p><p>{formatNumber(stats.read)}</p></div>}
+                    {key === "email" && <div><p className="text-muted-foreground">Clicked</p><p>{formatNumber(stats.clicked)}</p></div>}
+                    {key === "sms" && <div><p className="text-muted-foreground">Delivered</p><p>{formatNumber(stats.delivered)}</p></div>}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Configured sequences</CardTitle>
+            <CardDescription>Saved message content, for review only. No delivery will occur until a provider is integrated.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 lg:grid-cols-2">
+            {CHANNELS.filter(({ key }) => campaign.channels?.[key]?.enabled).flatMap(({ key, label }) =>
+              campaign.channels[key].sequences.map((sequence) => {
+                const message = key === "sms" ? sequence.content.sms?.message
+                  : key === "voice" ? sequence.content.voice?.script
+                  : key === "whatsapp" ? sequence.content.whatsapp?.message
+                  : sequence.content.email?.htmlContent;
+                return (
+                  <div key={`${key}-${sequence._id || sequence.order}`} className="rounded-lg border p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium">{label} · Step {sequence.order}</p>
+                      <Badge variant="outline">{sequence.isActive ? "Active" : "Inactive"}</Badge>
+                    </div>
+                    {key === "email" && <p className="mt-2 text-sm font-medium">{sequence.content.email?.subject || "No subject"}</p>}
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{message || "No content configured"}</p>
+                    {key === "whatsapp" && sequence.content.whatsapp?.mediaUrl && <p className="mt-2 break-all text-xs text-blue-700">{sequence.content.whatsapp.mediaUrl}</p>}
+                    <p className="mt-2 text-xs text-muted-foreground">Delay: {sequence.delayMinutes} minutes</p>
+                  </div>
+                );
+              }),
+            )}
+            {!CHANNELS.some(({ key }) => campaign.channels?.[key]?.enabled) && (
+              <p className="text-sm text-muted-foreground">No channels are enabled.</p>
+            )}
           </CardContent>
         </Card>
-
-        {/* Main Content Grid */}
-        <div className="grid gap-6 lg:grid-cols-3">
-          {/* Left Column - Campaign Info */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Basic Info */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Target className="h-5 w-5" />
-                  Campaign Information
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Name</label>
-                    <div className="font-semibold text-slate-900">{c.name}</div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Status</label>
-                    {getStatusBadge(c.isActive)}
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Description</label>
-                    <div className="text-slate-700">{c.description || "—"}</div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Schedule */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Calendar className="h-5 w-5" />
-                  Schedule
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Start Date</label>
-                    <div className="flex items-center gap-2 font-medium text-slate-900">
-                      <Calendar className="h-4 w-4 text-slate-400" />
-                      {formatDate(c.startDate)}
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">End Date</label>
-                    <div className="flex items-center gap-2 font-medium text-slate-900">
-                      <Calendar className="h-4 w-4 text-slate-400" />
-                      {formatDate(c.endDate)}
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Payment Due</label>
-                    <div className="flex items-center gap-2 font-medium text-slate-900">
-                      <Calendar className="h-4 w-4 text-slate-400" />
-                      {formatDate(c.paymentDueDate)}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Reward Configuration */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Gift className="h-5 w-5" />
-                  Reward Configuration
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Reward Type</label>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline" className={REWARD_TYPE_COLORS[c.rewardType]}>
-                        {REWARD_TYPE_ICONS[c.rewardType]}
-                        <span className="ml-1">{REWARD_TYPE_LABELS[c.rewardType]}</span>
-                      </Badge>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Quantity</label>
-                    <div className="font-medium text-slate-900">
-                      {c.rewardQuantity ? `${c.rewardQuantity}` : "—"}
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Max Winners</label>
-                    <div className="font-medium text-slate-900">
-                      {c.maxWinners ? `${c.maxWinners}` : "No limit"}
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Max/Dealer</label>
-                    <div className="font-medium text-slate-900">
-                      {c.maxTimesPerDealer ? `${c.maxTimesPerDealer}` : "No limit"}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Target Configuration */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="h-5 w-5" />
-                  Target Dealers
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                  {c.targetZoneIds && c.targetZoneIds.length > 0 && (
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-muted-foreground">Zones</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {c.targetZoneIds.map((id) => (
-                          <Badge key={id} variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
-                            <MapPin className="mr-1 h-3 w-3" /> Zone
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {c.targetRegionIds && c.targetRegionIds.length > 0 && (
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-muted-foreground">Regions</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {c.targetRegionIds.map((id) => (
-                          <Badge key={id} variant="outline" className="bg-green-50 text-green-700 border-green-200">
-                            <MapPin className="mr-1 h-3 w-3" /> Region
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {c.targetAreaIds && c.targetAreaIds.length > 0 && (
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-muted-foreground">Areas</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {c.targetAreaIds.map((id) => (
-                          <Badge key={id} variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">
-                            <MapPin className="mr-1 h-3 w-3" /> Area
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {c.targetTerritoryIds && c.targetTerritoryIds.length > 0 && (
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-muted-foreground">Territories</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {c.targetTerritoryIds.map((id) => (
-                          <Badge key={id} variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
-                            <MapPin className="mr-1 h-3 w-3" /> Territory
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-                {!c.targetZoneIds?.length && !c.targetRegionIds?.length && !c.targetAreaIds?.length && !c.targetTerritoryIds?.length && (
-                  <div className="text-center py-4 text-slate-500">
-                    <MapPin className="mx-auto h-8 w-8 text-slate-300" />
-                    <p className="mt-2">All dealers (no geographic restrictions)</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Right Column - Metadata */}
-          <div className="space-y-6">
-            {/* System Info */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Eye className="h-5 w-5" />
-                  System Info
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Campaign ID</span>
-                  <code className="font-mono text-slate-600">{c._id}</code>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Timestamps */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Calendar className="h-5 w-5" />
-                  Timestamps
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Clock3 className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm text-muted-foreground">Created</span>
-                  </div>
-                  <span className="font-medium text-slate-900">{formatDate(c.createdAt)}</span>
-                </div>
-                {c.updatedAt && c.updatedAt !== c.createdAt && (
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Clock3 className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm text-muted-foreground">Last Updated</span>
-                    </div>
-                    <span className="font-medium text-slate-900">{formatDate(c.updatedAt)}</span>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Quick Actions */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Target className="h-5 w-5" />
-                  Quick Actions
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Button variant="outline" asChild className="w-full">
-                  <Link href={`/marketing-sales/campaigns/${id}/progress`}>
-                    <Target className="mr-2 h-4 w-4" />
-                    View Dealer Progress
-                  </Link>
-                </Button>
-                <Button variant="outline" asChild className="w-full">
-                  <Link href={`/marketing-sales/campaigns/${id}/rewards`}>
-                    <Gift className="mr-2 h-4 w-4" />
-                    View Rewards Issued
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
       </div>
     </div>
   );

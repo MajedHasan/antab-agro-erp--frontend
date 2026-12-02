@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { toast } from "sonner";
 
 import {
   Dialog,
@@ -66,6 +67,11 @@ interface CropListResponse {
 
 const PAGE_SIZE = 15;
 
+const getErrorMessage = (error: any) =>
+  error?.response?.data?.message ||
+  error?.response?.data?.error ||
+  "Something went wrong. Please try again.";
+
 export default function CropsPage() {
   const [crops, setCrops] = useState<Crop[]>([]);
 
@@ -109,6 +115,7 @@ export default function CropsPage() {
       setTotal(response.data.total || 0);
     } catch (error) {
       console.error("Failed to fetch crops:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -144,6 +151,7 @@ export default function CropsPage() {
     const trimmedName = name.trim();
 
     if (!trimmedName) {
+      toast.error("Crop name is required.");
       return;
     }
 
@@ -164,8 +172,10 @@ export default function CropsPage() {
 
       setDialogOpen(false);
       await fetchCrops();
+      toast.success(editingCrop ? "Crop updated." : "Crop added.");
     } catch (error) {
       console.error("Failed to save crop:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setSubmitting(false);
     }
@@ -192,8 +202,10 @@ export default function CropsPage() {
       } else {
         await fetchCrops();
       }
+      toast.success("Crop deleted.");
     } catch (error) {
       console.error("Failed to delete crop:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setDeleting(false);
     }

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { toast } from "sonner";
 
 import {
   Dialog,
@@ -80,6 +81,11 @@ interface ListResponse<T> {
 
 const PAGE_SIZE = 15;
 const LOOKUP_LIMIT = 100;
+
+const getErrorMessage = (error: any) =>
+  error?.response?.data?.message ||
+  error?.response?.data?.error ||
+  "Something went wrong. Please try again.";
 
 export default function PestTypesPage() {
   const [pestTypes, setPestTypes] = useState<PestType[]>([]);
@@ -146,6 +152,7 @@ export default function PestTypesPage() {
       setTotal(response.data.total || 0);
     } catch (error) {
       console.error("Failed to fetch pest types:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -180,7 +187,10 @@ export default function PestTypesPage() {
   const handleSubmit = async () => {
     const trimmedName = name.trim();
 
-    if (!trimmedName) return;
+    if (!trimmedName) {
+      toast.error("Pest type name is required.");
+      return;
+    }
 
     try {
       setSaving(true);
@@ -199,8 +209,10 @@ export default function PestTypesPage() {
 
       setDialogOpen(false);
       await fetchPestTypes();
+      toast.success(editingPestType ? "Pest type updated." : "Pest type added.");
     } catch (error) {
       console.error("Failed to save pest type:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -227,8 +239,10 @@ export default function PestTypesPage() {
       } else {
         await fetchPestTypes();
       }
+      toast.success("Pest type deleted.");
     } catch (error) {
       console.error("Failed to delete pest type:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setDeleting(false);
     }
@@ -253,6 +267,7 @@ export default function PestTypesPage() {
       setAssociatedSolutions(solutionsResponse.data.data || []);
     } catch (error) {
       console.error("Failed to fetch pest type details:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setDetailsLoading(false);
     }
@@ -275,6 +290,7 @@ export default function PestTypesPage() {
       setAllCrops(response.data.data || []);
     } catch (error) {
       console.error("Failed to fetch crops:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLookupLoading(false);
     }
@@ -297,6 +313,7 @@ export default function PestTypesPage() {
       setAllSolutions(response.data.data || []);
     } catch (error) {
       console.error("Failed to fetch solutions:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setLookupLoading(false);
     }
@@ -335,8 +352,10 @@ export default function PestTypesPage() {
 
       await openDetails(selectedPestType);
       setAssignCropOpen(false);
+      toast.success("Crop linked to pest type.");
     } catch (error) {
       console.error("Failed to assign crop:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setAssigning(false);
     }
@@ -353,8 +372,10 @@ export default function PestTypesPage() {
       );
 
       await openDetails(selectedPestType);
+      toast.success("Crop removed from pest type.");
     } catch (error) {
       console.error("Failed to remove crop:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setAssigning(false);
     }
@@ -375,8 +396,10 @@ export default function PestTypesPage() {
 
       await openDetails(selectedPestType);
       setAssignSolutionOpen(false);
+      toast.success("Solution linked to pest type.");
     } catch (error) {
       console.error("Failed to assign solution:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setAssigning(false);
     }
@@ -393,8 +416,10 @@ export default function PestTypesPage() {
       );
 
       await openDetails(selectedPestType);
+      toast.success("Solution removed from pest type.");
     } catch (error) {
       console.error("Failed to remove solution:", error);
+      toast.error(getErrorMessage(error));
     } finally {
       setAssigning(false);
     }

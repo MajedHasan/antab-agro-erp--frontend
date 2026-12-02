@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import api from "@/lib/api";
+import { toast } from "sonner";
 import {
   Search,
   Plus,
@@ -16,8 +18,6 @@ import {
   FlaskConical,
   Bug,
   Droplets,
-  Check,
-  AlertCircle,
 } from "lucide-react";
 
 type Status = "active" | "inactive";
@@ -38,7 +38,7 @@ interface PestType {
 
 interface Dose {
   _id: string;
-  solutionId: string;
+  solutionId?: string | null;
   amount: number;
   unit: "ml/L" | "g/L";
   frequency: string;
@@ -61,13 +61,6 @@ const PAGE_LIMIT = 10;
 const emptySolutionForm = {
   name: "",
   status: "active" as Status,
-};
-
-const emptyDoseForm = {
-  amount: "",
-  unit: "ml/L" as "ml/L" | "g/L",
-  frequency: "",
-  duration: "",
 };
 
 export default function SolutionsPage() {
@@ -100,12 +93,8 @@ export default function SolutionsPage() {
 
   const [selectedPestTypeId, setSelectedPestTypeId] = useState("");
 
-  const [doseDialog, setDoseDialog] = useState(false);
-  const [editingDose, setEditingDose] = useState<Dose | null>(null);
-  const [doseForm, setDoseForm] = useState(emptyDoseForm);
-
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: "solution" | "dose";
+    type: "solution";
     id: string;
     name?: string;
   } | null>(null);
@@ -165,7 +154,7 @@ export default function SolutionsPage() {
       setTotal(response.data.total || 0);
     } catch (error) {
       console.error("Failed to load solutions:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -191,6 +180,7 @@ export default function SolutionsPage() {
       setPestTypes(response.data.data || []);
     } catch (error) {
       console.error("Failed to load pest types:", error);
+      toast.error(getErrorMessage(error));
     }
   };
 
@@ -241,7 +231,7 @@ export default function SolutionsPage() {
 
   const saveSolution = async () => {
     if (!solutionForm.name.trim()) {
-      alert("Solution name is required.");
+      toast.error("Solution name is required.");
       return;
     }
 
@@ -265,9 +255,10 @@ export default function SolutionsPage() {
       setSolutionForm(emptySolutionForm);
 
       await loadSolutions();
+      toast.success(editingSolution ? "Solution updated." : "Solution added.");
     } catch (error) {
       console.error("Failed to save solution:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -306,7 +297,7 @@ export default function SolutionsPage() {
       setDoses(doseResponse.data.data || []);
     } catch (error) {
       console.error("Failed to load solution details:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setLoadingDetails(false);
     }
@@ -324,7 +315,7 @@ export default function SolutionsPage() {
     );
 
     if (alreadyAssigned) {
-      alert("This pest type is already assigned.");
+      toast.error("This pest type is already assigned.");
       return;
     }
 
@@ -341,9 +332,10 @@ export default function SolutionsPage() {
       setSelectedPestTypeId("");
 
       await loadSolutionDetails(selectedSolution._id);
+      toast.success("Pest type linked to solution.");
     } catch (error) {
       console.error("Failed to assign pest type:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setActionLoading(false);
     }
@@ -360,111 +352,13 @@ export default function SolutionsPage() {
       );
 
       await loadSolutionDetails(selectedSolution._id);
+      toast.success("Pest type removed from solution.");
     } catch (error) {
       console.error("Failed to remove pest type:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setActionLoading(false);
     }
-  };
-
-  /* -------------------------------------------------------------------------- */
-  /* Dose Management                                                            */
-  /* -------------------------------------------------------------------------- */
-
-  const openCreateDose = () => {
-    setEditingDose(null);
-    setDoseForm(emptyDoseForm);
-    setDoseDialog(true);
-  };
-
-  const openEditDose = (dose: Dose) => {
-    setEditingDose(dose);
-
-    setDoseForm({
-      amount:
-        dose.amount !== undefined && dose.amount !== null
-          ? String(dose.amount)
-          : "",
-      unit: dose.unit || "ml/L",
-      frequency: dose.frequency || "",
-      duration: dose.duration || "",
-    });
-
-    setDoseDialog(true);
-  };
-
-  const saveDose = async () => {
-    if (!selectedSolution) return;
-
-    if (!doseForm.amount.trim()) {
-      alert("Dose amount is required.");
-      return;
-    }
-
-    const amount = Number(doseForm.amount);
-
-    if (Number.isNaN(amount) || amount <= 0) {
-      alert("Dose amount must be a valid number greater than 0.");
-      return;
-    }
-
-    if (!doseForm.frequency.trim()) {
-      alert("Frequency is required.");
-      return;
-    }
-
-    if (!doseForm.duration.trim()) {
-      alert("Duration is required.");
-      return;
-    }
-
-    try {
-      setSaving(true);
-
-      const payload = {
-        amount,
-        unit: doseForm.unit,
-        frequency: doseForm.frequency.trim(),
-        duration: doseForm.duration.trim(),
-      };
-
-      if (editingDose) {
-        /*
-         * Nested dose update endpoint.
-         *
-         * If your backend router uses PUT instead of PATCH for this
-         * nested endpoint, change only the next api.patch(...) to api.put(...).
-         */
-        await api.patch(
-          `/marketing/solutions/${selectedSolution._id}/doses/${editingDose._id}`,
-          payload,
-        );
-      } else {
-        await api.post(
-          `/marketing/solutions/${selectedSolution._id}/doses`,
-          payload,
-        );
-      }
-
-      setDoseDialog(false);
-      setEditingDose(null);
-      setDoseForm(emptyDoseForm);
-
-      await loadSolutionDetails(selectedSolution._id);
-    } catch (error) {
-      console.error("Failed to save dose:", error);
-      alert(getErrorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const confirmDeleteDose = (dose: Dose) => {
-    setDeleteTarget({
-      type: "dose",
-      id: dose._id,
-    });
   };
 
   /* -------------------------------------------------------------------------- */
@@ -477,32 +371,19 @@ export default function SolutionsPage() {
     try {
       setActionLoading(true);
 
-      if (deleteTarget.type === "solution") {
-        await api.delete(`/marketing/solutions/${deleteTarget.id}`);
+      await api.delete(`/marketing/solutions/${deleteTarget.id}`);
 
-        setDeleteTarget(null);
+      setDeleteTarget(null);
 
-        if (solutions.length === 1 && page > 1) {
-          setPage((current) => current - 1);
-        } else {
-          await loadSolutions();
-        }
+      if (solutions.length === 1 && page > 1) {
+        setPage((current) => current - 1);
+      } else {
+        await loadSolutions();
       }
-
-      if (deleteTarget.type === "dose") {
-        if (!selectedSolution) return;
-
-        await api.delete(
-          `/marketing/solutions/${selectedSolution._id}/doses/${deleteTarget.id}`,
-        );
-
-        setDeleteTarget(null);
-
-        await loadSolutionDetails(selectedSolution._id);
-      }
+      toast.success("Solution deleted.");
     } catch (error) {
       console.error("Failed to delete:", error);
-      alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     } finally {
       setActionLoading(false);
     }
@@ -882,7 +763,7 @@ export default function SolutionsPage() {
                   </h2>
 
                   <p className="mt-0.5 text-sm text-slate-500">
-                    Configure pest types and treatment doses.
+                    Manage pest associations. Dose instructions are maintained in the shared dose library.
                   </p>
                 </div>
               </div>
@@ -999,31 +880,18 @@ export default function SolutionsPage() {
                   </div>
                 </div>
 
-                {/* ---------------------------------------------------------- */}
-                {/* Doses                                                       */}
-                {/* ---------------------------------------------------------- */}
-
-                <div className="p-6">
+                <div className="bg-slate-50/60 p-6">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                         <Droplets className="h-4 w-4 text-blue-600" />
-                        Doses
+                        Legacy dose records
                       </h3>
 
                       <p className="mt-1 text-xs text-slate-500">
-                        Define how this solution should be applied.
+                        Older doses may still be linked to this solution.
                       </p>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={openCreateDose}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition hover:bg-slate-800"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add Dose
-                    </button>
                   </div>
 
                   <div className="space-y-2">
@@ -1032,16 +900,8 @@ export default function SolutionsPage() {
                         <Droplets className="mx-auto h-5 w-5 text-slate-300" />
 
                         <p className="mt-2 text-sm text-slate-500">
-                          No doses configured.
+                          No legacy dose records are linked to this solution.
                         </p>
-
-                        <button
-                          type="button"
-                          onClick={openCreateDose}
-                          className="mt-3 text-xs font-medium text-blue-600 hover:text-blue-700"
-                        >
-                          Add the first dose
-                        </button>
                       </div>
                     ) : (
                       doses.map((dose) => (
@@ -1049,59 +909,32 @@ export default function SolutionsPage() {
                           key={dose._id}
                           className="rounded-xl border border-slate-200 bg-white p-3.5"
                         >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex min-w-0 items-start gap-3">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600">
-                                <Droplets className="h-4 w-4" />
-                              </div>
-
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-slate-900">
-                                  {dose.amount} {dose.unit}
-                                </p>
-
-                                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
-                                  <span>
-                                    Frequency:{" "}
-                                    <span className="font-medium text-slate-700">
-                                      {dose.frequency}
-                                    </span>
-                                  </span>
-
-                                  <span>
-                                    Duration:{" "}
-                                    <span className="font-medium text-slate-700">
-                                      {dose.duration}
-                                    </span>
-                                  </span>
-                                </div>
-                              </div>
+                          <div className="flex items-start gap-3">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600">
+                              <Droplets className="h-4 w-4" />
                             </div>
-
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openEditDose(dose)}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                                title="Edit dose"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => confirmDeleteDose(dose)}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                                title="Delete dose"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900">
+                                {dose.amount} {dose.unit}
+                              </p>
+                              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                                <span>Frequency: <strong className="font-medium text-slate-700">{dose.frequency || "—"}</strong></span>
+                                <span>Duration: <strong className="font-medium text-slate-700">{dose.duration || "—"}</strong></span>
+                              </div>
                             </div>
                           </div>
                         </div>
                       ))
                     )}
                   </div>
+
+                  <Link
+                    href="/marketing-sales/setup/doses"
+                    className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800"
+                  >
+                    <Droplets className="h-4 w-4" />
+                    Open the global dose library
+                  </Link>
                 </div>
               </div>
             )}
@@ -1115,153 +948,6 @@ export default function SolutionsPage() {
                 className="h-9 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
               >
                 Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================================================================== */}
-      {/* DOSE DIALOG                                                          */}
-      {/* ==================================================================== */}
-
-      {doseDialog && selectedSolution && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {editingDose ? "Edit Dose" : "Add Dose"}
-                </h2>
-
-                <p className="mt-0.5 text-sm text-slate-500">
-                  {selectedSolution.name}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setDoseDialog(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-5 p-6">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                    Amount <span className="text-red-500">*</span>
-                  </label>
-
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={doseForm.amount}
-                    onChange={(e) =>
-                      setDoseForm((current) => ({
-                        ...current,
-                        amount: e.target.value,
-                      }))
-                    }
-                    placeholder="e.g. 5"
-                    className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                    Unit <span className="text-red-500">*</span>
-                  </label>
-
-                  <select
-                    value={doseForm.unit}
-                    onChange={(e) =>
-                      setDoseForm((current) => ({
-                        ...current,
-                        unit: e.target.value as "ml/L" | "g/L",
-                      }))
-                    }
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  >
-                    <option value="ml/L">ml/L</option>
-                    <option value="g/L">g/L</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Frequency <span className="text-red-500">*</span>
-                </label>
-
-                <input
-                  value={doseForm.frequency}
-                  onChange={(e) =>
-                    setDoseForm((current) => ({
-                      ...current,
-                      frequency: e.target.value,
-                    }))
-                  }
-                  placeholder="e.g. Once every 7 days"
-                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Duration <span className="text-red-500">*</span>
-                </label>
-
-                <input
-                  value={doseForm.duration}
-                  onChange={(e) =>
-                    setDoseForm((current) => ({
-                      ...current,
-                      duration: e.target.value,
-                    }))
-                  }
-                  placeholder="e.g. 3 applications"
-                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2.5">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-
-                  <p className="text-xs leading-5 text-blue-700">
-                    The unit is restricted to <strong>ml/L</strong> or{" "}
-                    <strong>g/L</strong> to keep prescription data consistent.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50/60 px-6 py-4">
-              <button
-                type="button"
-                onClick={() => setDoseDialog(false)}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={saveDose}
-                disabled={saving}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-
-                {editingDose ? "Save Changes" : "Add Dose"}
               </button>
             </div>
           </div>
@@ -1285,9 +971,7 @@ export default function SolutionsPage() {
               </h2>
 
               <p className="mt-2 text-sm leading-6 text-slate-500">
-                {deleteTarget.type === "solution"
-                  ? `Are you sure you want to delete "${deleteTarget.name}"?`
-                  : "Are you sure you want to delete this dose?"}
+                Are you sure you want to delete "{deleteTarget.name}"?
               </p>
 
               <p className="mt-2 text-xs text-slate-400">

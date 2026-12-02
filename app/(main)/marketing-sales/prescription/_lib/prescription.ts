@@ -1,10 +1,6 @@
 /**
- * Prescription module — shared types & helpers.
- * Scope: Marketing & Sales Admin → Prescription ONLY.
- *
- * Structure:
- *   crops[] → pests[] → solutions[] → doses[]
- * Every level supports AND / OR / ANY joins with the previous sibling.
+ * Marketing & Sales Admin → Prescription
+ * Shared types, helpers, validation, payload and hydration.
  */
 
 export type JoinType = "AND" | "OR" | "ANY";
@@ -95,72 +91,70 @@ export const FREQUENCY_OPTIONS = [
 
 export const DURATION_OPTIONS = ["৩ দিন", "৫ দিন", "৭ দিন", "১০ দিন", "১৫ দিন"];
 
-/* -------------------------------------------------------------------------- */
-/* Small utilities                                                             */
-/* -------------------------------------------------------------------------- */
-
 export const makeId = () =>
   `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 const BN_DIGITS: Record<string, string> = {
-  "0": "০",
-  "1": "১",
-  "2": "২",
-  "3": "৩",
-  "4": "৪",
-  "5": "৫",
-  "6": "৬",
-  "7": "৭",
-  "8": "৮",
-  "9": "৯",
+  "0": "০", "1": "১", "2": "২", "3": "৩", "4": "৪",
+  "5": "৫", "6": "৬", "7": "৭", "8": "৮", "9": "৯",
+};
+
+const EN_DIGITS: Record<string, string> = {
+  "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4",
+  "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9",
 };
 
 export const bnNumber = (value: string | number) =>
-  String(value).replace(/[0-9]/g, (n) => BN_DIGITS[n]);
+  String(value).replace(/[0-9]/g, (digit) => BN_DIGITS[digit]);
 
-export const enNumber = (value: string) => {
-  const map: Record<string, string> = {
-    "০": "0",
-    "১": "1",
-    "২": "2",
-    "৩": "3",
-    "৪": "4",
-    "৫": "5",
-    "৬": "6",
-    "৭": "7",
-    "৮": "8",
-    "৯": "9",
-  };
-  return String(value).replace(/[০-৯]/g, (n) => map[n]);
-};
+export const enNumber = (value: string) =>
+  String(value).replace(/[০-৯]/g, (digit) => EN_DIGITS[digit]);
 
 export const joinLabel = (value: JoinType) =>
   value === "AND" ? "এবং" : value === "OR" ? "অথবা" : "যেকোনো একটি";
 
-/** Word used inside the generated prescription sentence. */
 export const joinSentence = (value: JoinType) =>
   value === "AND" ? "এবং" : "অথবা";
 
-/** ANY is rendered as an alternative in the sentence; the UI explains “pick one”. */
-
 export function extractArray(response: any): any[] {
-  const body = response?.data;
-  if (Array.isArray(body)) return body;
-  if (Array.isArray(body?.data)) return body.data;
-  if (Array.isArray(body?.items)) return body.items;
-  if (Array.isArray(body?.results)) return body.results;
-  if (Array.isArray(body?.docs)) return body.docs;
-  return [];
+  const candidates = [
+    response?.data,
+    response?.data?.data,
+    response?.data?.items,
+    response?.data?.results,
+    response?.data?.docs,
+    response?.data?.data?.items,
+    response?.data?.data?.results,
+    response?.data?.data?.docs,
+  ];
+
+  return candidates.find(Array.isArray) || [];
 }
 
-function optionLabel(item: any, fields: string[]) {
+export function extractRecord(response: any): any {
+  const body = response?.data;
+  return body?.data?.prescription ||
+    body?.data?.item ||
+    body?.data ||
+    body?.prescription ||
+    body?.item ||
+    body;
+}
+
+function getNestedValue(source: any, path: string) {
+  return path.split(".").reduce((value, key) => value?.[key], source);
+}
+
+function optionLabel(item: any, fields: string[]): string {
   if (typeof item === "string") return item;
+
   for (const field of fields) {
-    const value = field.split(".").reduce((acc, key) => acc?.[key], item);
+    const value = getNestedValue(item, field);
     if (value !== undefined && value !== null && String(value).trim()) {
-      return String(value);
+      return String(value).trim();
     }
   }
+
   return "";
 }
 
@@ -168,23 +162,23 @@ export function normalizeOptions(
   items: any[],
   type: "crop" | "pest" | "solution" | "dose" | "territory",
 ): Option[] {
-  const seen = new Set<string>();
-  const output: Option[] = [];
-
-  const fieldsByType: Record<string, string[]> = {
+  const fields: Record<typeof type, string[]> = {
     crop: ["cropName", "name", "title", "label", "crop"],
     pest: ["pestTypeName", "name", "title", "label", "pestName", "pestType"],
     solution: ["solutionName", "name", "title", "label", "solution"],
-    dose: ["doseName", "name", "title", "label", "dose", "doseValue", "value"],
+    dose: ["doseName", "name", "title", "label", "dose", "doseValue", "value", "amount"],
     territory: ["territoryName", "name", "title", "label", "territory"],
   };
 
-  for (const item of items) {
+  const seen = new Set<string>();
+  const result: Option[] = [];
+
+  for (const item of items || []) {
     if (typeof item === "string") {
       const label = item.trim();
       if (!label || seen.has(label)) continue;
       seen.add(label);
-      output.push({ id: label, label });
+      result.push({ id: label, label });
       continue;
     }
 
@@ -193,36 +187,46 @@ export function normalizeOptions(
       item?.[nestedKey] && typeof item[nestedKey] === "object"
         ? item[nestedKey]
         : null;
-    const source = nested || item;
 
-    let id =
-      source?._id || source?.id || item?.[`${type}Id`] || item?.id || item?._id;
-    if (!id) continue;
-    id = String(id);
-    if (seen.has(id)) continue;
+    const source = nested || item;
+    const id = String(
+      source?._id ||
+      source?.id ||
+      item?.[`${type}Id`] ||
+      item?._id ||
+      item?.id ||
+      "",
+    );
 
     const label =
-      optionLabel(source, fieldsByType[type]) ||
-      optionLabel(item, fieldsByType[type]);
-    if (!label.trim()) continue;
-    if (label.trim().toLowerCase() === "other" || label.trim() === "অন্যান্য")
-      continue;
+      type === "dose" &&
+      source?.amount !== undefined &&
+      source?.amount !== null
+        ? [
+            bnNumber(source.amount),
+            source.unit,
+            source.frequency,
+            source.duration,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : optionLabel(source, fields[type]) ||
+          optionLabel(item, fields[type]);
+
+    if (!id || !label || seen.has(id)) continue;
+    if (["other", "অন্যান্য"].includes(label.toLowerCase())) continue;
 
     seen.add(id);
-    output.push({ id, label: label.trim(), raw: item });
+    result.push({ id, label, raw: item });
   }
 
-  return output;
+  return result;
 }
 
 export const withOther = (options: Option[]): Option[] => [
-  ...options,
+  ...options.filter((option) => option.id !== OTHER),
   { id: OTHER, label: "অন্যান্য" },
 ];
-
-/* -------------------------------------------------------------------------- */
-/* Row factories                                                               */
-/* -------------------------------------------------------------------------- */
 
 export const emptyDose = (): DoseRow => ({
   id: makeId(),
@@ -281,10 +285,6 @@ export const emptyForm = (): PrescriptionForm => ({
   crops: [],
 });
 
-/* -------------------------------------------------------------------------- */
-/* Display names                                                               */
-/* -------------------------------------------------------------------------- */
-
 export const cropName = (row: CropRow) =>
   row.cropId === OTHER ? row.cropOther || "অন্যান্য ফসল" : row.cropName || "ফসল";
 
@@ -299,173 +299,188 @@ export const solutionName = (row: SolutionRow) =>
     : row.solutionName || "সমাধান";
 
 export const doseName = (row: DoseRow) =>
-  row.doseId === OTHER ? row.doseOther || "প্রয়োজনমতো" : row.doseName || "";
+  row.doseId === OTHER ? row.doseOther || "অন্যান্য ডোজ" : row.doseName || "ডোজ";
 
 export const salutationLabel = (value: Salutation) =>
   value === "MS" ? "বোন" : "ভাই";
 
-/* -------------------------------------------------------------------------- */
-/* Preview text                                                                */
-/* -------------------------------------------------------------------------- */
-
+/**
+ * Joins siblings in order. ANY groups adjacent alternatives and clearly
+ * explains that only one item in that group should be selected.
+ */
 function joinTexts(texts: string[], joins: JoinType[]): string {
   if (!texts.length) return "";
-  const parts: { text: string; join?: JoinType }[] = [{ text: texts[0] }];
-  for (let i = 1; i < texts.length; i++) {
-    if (joins[i] === "ANY") {
-      const last = parts[parts.length - 1];
-      const group = [last.text, texts[i]];
-      while (i + 1 < texts.length && joins[i + 1] === "ANY") group.push(texts[++i]);
-      last.text = `${group.join(" / ")} (এর মধ্যে যেকোনো একটি)`;
-    } else {
-      parts.push({ text: texts[i], join: joins[i] || "AND" });
+
+  const output: string[] = [];
+  let index = 0;
+
+  while (index < texts.length) {
+    const current = texts[index];
+    if (!current) {
+      index++;
+      continue;
     }
+
+    if (index > 0 && joins[index] === "ANY") {
+      const group: string[] = [output.pop() || texts[index - 1], current];
+      while (index + 1 < texts.length && joins[index + 1] === "ANY") {
+        index++;
+        group.push(texts[index]);
+      }
+      output.push(`${group.join(" / ")} (এর মধ্যে যেকোনো একটি)`);
+    } else if (index === 0) {
+      output.push(current);
+    } else {
+      output.push(`${joinSentence(joins[index] || "AND")} ${current}`);
+    }
+
+    index++;
   }
-  return parts.map((part, index) => index === 0 ? part.text : `${joinSentence(part.join || "AND")} ${part.text}`).join(" ");
+
+  return output.join(" ");
 }
 
 function doseText(dose: DoseRow): string {
   let text = doseName(dose);
+
   if (dose.unit) text += ` ${dose.unit}`;
-  if (dose.waterAmount.trim())
+  if (dose.waterAmount.trim()) {
     text += ` ${bnNumber(enNumber(dose.waterAmount))} লিটার পানিতে`;
+  }
 
   const frequency =
     dose.frequency === OTHER ? dose.frequencyOther : dose.frequency;
-  if (frequency.trim()) text += ` ${frequency.trim()}`;
+  const duration =
+    dose.duration === OTHER ? dose.durationOther : dose.duration;
 
-  const duration = dose.duration === OTHER ? dose.durationOther : dose.duration;
-  if (duration.trim()) text += ` ${duration.trim()}`;
+  if (frequency?.trim()) text += ` ${frequency.trim()}`;
+  if (duration?.trim()) text += ` ${duration.trim()}`;
 
   return text.trim();
 }
 
 function solutionText(solution: SolutionRow): string {
-  const doses = solution.doses
-    .filter((dose) => dose.doseId)
-    .map((dose) => doseText(dose));
-  let text = solutionName(solution);
-  if (doses.length) {
-    text += ` — ${joinTexts(
-      doses,
-      solution.doses.map((d) => d.joinWithPrevious),
-    )}`;
-  }
-  return text;
+  const doses = solution.doses.filter((dose) => dose.doseId);
+  if (!doses.length) return solutionName(solution);
+
+  return `${solutionName(solution)} — ${joinTexts(
+    doses.map(doseText),
+    doses.map((dose) => dose.joinWithPrevious),
+  )}`;
 }
 
 function pestText(pest: PestRow): string {
-  const solutions = pest.solutions
-    .filter((solution) => solution.solutionId)
-    .map((solution) => solutionText(solution));
-  let text = `${pestName(pest)} সমস্যার জন্য`;
-  if (solutions.length) {
-    text += ` ${joinTexts(
-      solutions,
-      pest.solutions.map((s) => s.joinWithPrevious),
-    )} ব্যবহার করুন`;
-  }
-  return text;
+  const solutions = pest.solutions.filter((solution) => solution.solutionId);
+  if (!solutions.length) return `${pestName(pest)} সমস্যার জন্য`;
+
+  return `${pestName(pest)} সমস্যার জন্য ${joinTexts(
+    solutions.map(solutionText),
+    solutions.map((solution) => solution.joinWithPrevious),
+  )} ব্যবহার করুন`;
 }
 
 export function buildPreviewBody(form: PrescriptionForm): string {
-  const crops = form.crops.filter((crop) => crop.cropId && crop.pests.length);
+  const crops = form.crops.filter((crop) => crop.cropId);
   if (!crops.length) return "";
 
-  const cropTexts = crops.map((crop) => {
-    const pests = crop.pests.filter((pest) => pest.pestTypeId);
-    return `${cropName(crop)} জমিতে ${joinTexts(
-      pests.map((pest) => pestText(pest)),
-      crop.pests.map((p) => p.joinWithPrevious),
-    )}`;
-  });
-
   return joinTexts(
-    cropTexts,
-    form.crops.map((c) => c.joinWithPrevious),
+    crops.map((crop) => {
+      const pests = crop.pests.filter((pest) => pest.pestTypeId);
+      return `${cropName(crop)} জমিতে ${joinTexts(
+        pests.map(pestText),
+        pests.map((pest) => pest.joinWithPrevious),
+      )}`;
+    }),
+    crops.map((crop) => crop.joinWithPrevious),
   );
 }
 
 export function buildFullPreview(form: PrescriptionForm): string {
   const body = buildPreviewBody(form);
-  const greeting = `প্রিয় ${form.farmerName.trim() || "কৃষক"} ${salutationLabel(
-    form.salutation,
-  )}`;
   if (!body) return "";
-  return `${greeting}, আপনার ${body}।`;
+
+  return `প্রিয় ${form.farmerName.trim() || "কৃষক"} ${salutationLabel(
+    form.salutation,
+  )}, আপনার ${body}।`;
 }
 
 export function hasAnyJoin(form: PrescriptionForm): boolean {
-  const check = (join: JoinType) => join === "ANY";
   return form.crops.some(
     (crop) =>
-      check(crop.joinWithPrevious) ||
+      crop.joinWithPrevious === "ANY" ||
       crop.pests.some(
         (pest) =>
-          check(pest.joinWithPrevious) ||
+          pest.joinWithPrevious === "ANY" ||
           pest.solutions.some(
             (solution) =>
-              check(solution.joinWithPrevious) ||
-              solution.doses.some((dose) => check(dose.joinWithPrevious)),
+              solution.joinWithPrevious === "ANY" ||
+              solution.doses.some((dose) => dose.joinWithPrevious === "ANY"),
           ),
       ),
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Validation                                                                  */
-/* -------------------------------------------------------------------------- */
-
 export function validateForm(form: PrescriptionForm): string {
-  if (!form.farmerName.trim()) return "কৃষকের নাম দিন।";
+  if (!form.farmerName.trim()) return "কৃষকের নাম লিখুন।";
 
   const mobile = enNumber(form.farmerMobile).replace(/[\s-]/g, "");
-  if (form.whatsappAvailable && !mobile)
+  if (form.whatsappAvailable && !mobile) {
     return "হোয়াটসঅ্যাপ আছে চিহ্নিত করতে মোবাইল নম্বর দিন।";
-  if (mobile && !/^01[3-9]\d{8}$/.test(mobile))
+  }
+  if (mobile && !/^01[3-9]\d{8}$/.test(mobile)) {
     return "সঠিক মোবাইল নম্বর দিন (যেমন: 01XXXXXXXXX)।";
+  }
 
   if (!form.crops.length) return "কমপক্ষে একটি ফসল যোগ করুন।";
 
   for (const crop of form.crops) {
     if (!crop.cropId) return "সব ফসল নির্বাচন করুন।";
-    if (crop.cropId === OTHER && !crop.cropOther.trim())
+    if (crop.cropId === OTHER && !crop.cropOther.trim()) {
       return "অন্যান্য ফসলের নাম লিখুন।";
-    if (!crop.pests.length)
+    }
+    if (!crop.pests.length) {
       return `${cropName(crop)} ফসলের জন্য কমপক্ষে একটি সমস্যা যোগ করুন।`;
+    }
 
     for (const pest of crop.pests) {
       if (!pest.pestTypeId) return "সব সমস্যা নির্বাচন করুন।";
-      if (pest.pestTypeId === OTHER && !pest.pestTypeOther.trim())
+      if (pest.pestTypeId === OTHER && !pest.pestTypeOther.trim()) {
         return "অন্যান্য সমস্যার নাম লিখুন।";
-      if (!pest.solutions.length)
+      }
+      if (!pest.solutions.length) {
         return `${pestName(pest)} সমস্যার জন্য কমপক্ষে একটি সমাধান দিন।`;
+      }
 
       for (const solution of pest.solutions) {
         if (!solution.solutionId) return "সব সমাধান নির্বাচন করুন।";
-        if (solution.solutionId === OTHER && !solution.solutionOther.trim())
+        if (solution.solutionId === OTHER && !solution.solutionOther.trim()) {
           return "অন্যান্য সমাধানের নাম লিখুন।";
-        if (!solution.doses.length)
-          return `${solutionName(solution)} সমাধানের জন্য কমপক্ষে একটি ডোজ দিন।`;
+        }
+        if (!solution.doses.length) {
+          return `${solutionName(solution)}-এর জন্য কমপক্ষে একটি ডোজ দিন।`;
+        }
 
         for (const dose of solution.doses) {
           if (!dose.doseId) return "সব ডোজ নির্বাচন করুন।";
-          if (dose.doseId === OTHER && !dose.doseOther.trim())
-            return "অন্যান্য ডোজ লিখুন।";
-          if (
-            dose.waterAmount.trim() &&
-            (isNaN(Number(enNumber(dose.waterAmount))) ||
-              Number(enNumber(dose.waterAmount)) <= 0)
-          )
-            return "পানির পরিমাণ সঠিকভাবে লিখুন।";
-          if (!dose.frequency)
-            return "প্রতিটি ডোজের কখন ব্যবহার করতে হবে তা দিন।";
-          if (dose.frequency === OTHER && !dose.frequencyOther.trim())
-            return "ব্যবহারের সময় লিখুন।";
-          if (!dose.duration)
-            return "প্রতিটি ডোজের কতদিন ব্যবহার করতে হবে তা দিন।";
-          if (dose.duration === OTHER && !dose.durationOther.trim())
-            return "ব্যবহারের সময়কাল লিখুন।";
+          if (dose.doseId === OTHER && !dose.doseOther.trim()) {
+            return "অন্যান্য ডোজের নাম লিখুন।";
+          }
+
+          if (dose.waterAmount.trim()) {
+            const amount = Number(enNumber(dose.waterAmount));
+            if (!Number.isFinite(amount) || amount <= 0) {
+              return "পানির পরিমাণ সঠিকভাবে লিখুন।";
+            }
+          }
+
+          if (!dose.frequency) return "প্রতিটি ডোজ কখন ব্যবহার করতে হবে তা দিন।";
+          if (dose.frequency === OTHER && !dose.frequencyOther.trim()) {
+            return "ব্যবহারের সময় লিখুন।";
+          }
+          if (!dose.duration) return "প্রতিটি ডোজ কতদিন ব্যবহার করতে হবে তা দিন।";
+          if (dose.duration === OTHER && !dose.durationOther.trim()) {
+            return "ব্যবহারের সময়কাল লিখুন।";
+          }
         }
       }
     }
@@ -474,9 +489,7 @@ export function validateForm(form: PrescriptionForm): string {
   return "";
 }
 
-/* -------------------------------------------------------------------------- */
-/* Payload                                                                     */
-/* -------------------------------------------------------------------------- */
+/* ------------------------------- Payload -------------------------------- */
 
 function serializeDose(dose: DoseRow) {
   return {
@@ -497,7 +510,9 @@ function serializeSolution(solution: SolutionRow) {
   return {
     solutionId: solution.solutionId === OTHER ? null : solution.solutionId,
     solutionName:
-      solution.solutionId === OTHER ? solution.solutionOther : solution.solutionName,
+      solution.solutionId === OTHER
+        ? solution.solutionOther
+        : solution.solutionName,
     solutionOther: solution.solutionOther,
     joinWithPrevious: solution.joinWithPrevious,
     doses: solution.doses.map(serializeDose),
@@ -507,7 +522,8 @@ function serializeSolution(solution: SolutionRow) {
 function serializePest(pest: PestRow) {
   return {
     pestTypeId: pest.pestTypeId === OTHER ? null : pest.pestTypeId,
-    pestTypeName: pest.pestTypeId === OTHER ? pest.pestTypeOther : pest.pestTypeName,
+    pestTypeName:
+      pest.pestTypeId === OTHER ? pest.pestTypeOther : pest.pestTypeName,
     pestTypeOther: pest.pestTypeOther,
     joinWithPrevious: pest.joinWithPrevious,
     solutions: pest.solutions.map(serializeSolution),
@@ -539,11 +555,7 @@ export function buildPayload(form: PrescriptionForm) {
     crops,
     prescriptionText: buildFullPreview(form),
 
-    /*
-     * Backward compatibility with the existing single-crop backend contract:
-     * the first crop is mirrored into the legacy top-level fields.
-     * New multi-crop data lives in `crops`.
-     */
+    // Legacy compatibility: first crop is mirrored into the old fields.
     cropId: firstCrop?.cropId ?? null,
     cropName: firstCrop?.cropName ?? "",
     cropOther: firstCrop?.cropOther ?? "",
@@ -551,52 +563,69 @@ export function buildPayload(form: PrescriptionForm) {
   };
 }
 
-/* -------------------------------------------------------------------------- */
-/* Hydration (edit page)                                                       */
-/* -------------------------------------------------------------------------- */
+/* ------------------------------- Hydration ------------------------------ */
 
 const asJoin = (value: unknown): JoinType =>
   value === "OR" || value === "ANY" ? value : "AND";
 
-function refId(value: unknown): string {
+function refId(value: any): string {
   if (!value) return "";
   if (typeof value === "object") {
-    const obj = value as any;
-    return String(obj._id || obj.id || "");
+    return String(value._id || value.id || "");
   }
   return String(value);
 }
 
 function hydrateDose(raw: any): DoseRow {
-  const doseId = refId(raw?.doseId || raw?.dose);
-  const name = raw?.doseName || raw?.dose?.doseName || raw?.dose?.name || "";
-  const custom = !doseId && Boolean(name);
+  const ref = raw?.doseId || raw?.dose;
+  const id = refId(ref);
+  const name =
+    raw?.doseName ||
+    ref?.doseName ||
+    ref?.name ||
+    (typeof ref === "string" && !id.includes("-") ? ref : "");
+
+  const custom = !id && Boolean(name);
   const frequencyRaw = raw?.frequency || "";
-  const frequencyKnown = FREQUENCY_OPTIONS.includes(frequencyRaw);
   const durationRaw = raw?.duration || "";
-  const durationKnown = DURATION_OPTIONS.includes(durationRaw);
+  const knownFrequency = FREQUENCY_OPTIONS.includes(frequencyRaw);
+  const knownDuration = DURATION_OPTIONS.includes(durationRaw);
+
   return {
     id: makeId(),
-    doseId: doseId || (custom ? OTHER : ""),
+    doseId: id || (custom ? OTHER : ""),
     doseName: custom ? "" : name,
     doseOther: custom ? name : raw?.doseOther || "",
     unit: raw?.unit || "ml/L",
-    waterAmount: raw?.waterAmount ? String(raw.waterAmount) : "",
-    frequency: frequencyRaw ? (frequencyKnown ? frequencyRaw : OTHER) : "",
-    frequencyOther: frequencyKnown ? raw?.frequencyOther || "" : frequencyRaw,
-    duration: durationRaw ? (durationKnown ? durationRaw : OTHER) : "",
-    durationOther: durationKnown ? raw?.durationOther || "" : durationRaw,
+    waterAmount:
+      raw?.waterAmount === undefined || raw?.waterAmount === null
+        ? ""
+        : String(raw.waterAmount),
+    frequency: frequencyRaw
+      ? knownFrequency
+        ? frequencyRaw
+        : OTHER
+      : "",
+    frequencyOther: knownFrequency ? raw?.frequencyOther || "" : frequencyRaw,
+    duration: durationRaw
+      ? knownDuration
+        ? durationRaw
+        : OTHER
+      : "",
+    durationOther: knownDuration ? raw?.durationOther || "" : durationRaw,
     joinWithPrevious: asJoin(raw?.joinWithPrevious),
   };
 }
 
 function hydrateSolution(raw: any): SolutionRow {
-  const solutionId = refId(raw?.solutionId || raw?.solution);
-  const name = raw?.solutionName || raw?.solution?.solutionName || raw?.solution?.name || "";
-  const custom = !solutionId && Boolean(name);
+  const ref = raw?.solutionId || raw?.solution;
+  const id = refId(ref);
+  const name = raw?.solutionName || ref?.solutionName || ref?.name || "";
+  const custom = !id && Boolean(name);
+
   return {
     id: makeId(),
-    solutionId: solutionId || (custom ? OTHER : ""),
+    solutionId: id || (custom ? OTHER : ""),
     solutionName: custom ? "" : name,
     solutionOther: custom ? name : raw?.solutionOther || "",
     joinWithPrevious: asJoin(raw?.joinWithPrevious),
@@ -607,12 +636,15 @@ function hydrateSolution(raw: any): SolutionRow {
 }
 
 function hydratePest(raw: any): PestRow {
-  const pestTypeId = refId(raw?.pestTypeId || raw?.pestType);
-  const name = raw?.pestTypeName || raw?.pestType?.pestTypeName || raw?.pestType?.name || "";
-  const custom = !pestTypeId && Boolean(name);
+  const ref = raw?.pestTypeId || raw?.pestType;
+  const id = refId(ref);
+  const name =
+    raw?.pestTypeName || ref?.pestTypeName || ref?.name || "";
+  const custom = !id && Boolean(name);
+
   return {
     id: makeId(),
-    pestTypeId: pestTypeId || (custom ? OTHER : ""),
+    pestTypeId: id || (custom ? OTHER : ""),
     pestTypeName: custom ? "" : name,
     pestTypeOther: custom ? name : raw?.pestTypeOther || "",
     joinWithPrevious: asJoin(raw?.joinWithPrevious),
@@ -625,12 +657,14 @@ function hydratePest(raw: any): PestRow {
 }
 
 function hydrateCrop(raw: any): CropRow {
-  const cropId = refId(raw?.cropId || raw?.crop);
-  const name = raw?.cropName || raw?.crop?.cropName || raw?.crop?.name || "";
-  const custom = !cropId && Boolean(name);
+  const ref = raw?.cropId || raw?.crop;
+  const id = refId(ref);
+  const name = raw?.cropName || ref?.cropName || ref?.name || "";
+  const custom = !id && Boolean(name);
+
   return {
     id: makeId(),
-    cropId: cropId || (custom ? OTHER : ""),
+    cropId: id || (custom ? OTHER : ""),
     cropName: custom ? "" : name,
     cropOther: custom ? name : raw?.cropOther || "",
     joinWithPrevious: asJoin(raw?.joinWithPrevious),
@@ -641,7 +675,7 @@ function hydrateCrop(raw: any): CropRow {
 }
 
 export function hydrateForm(raw: any): PrescriptionForm {
-  const crops = Array.isArray(raw?.crops)
+  const crops = Array.isArray(raw?.crops) && raw.crops.length
     ? raw.crops.map(hydrateCrop)
     : raw?.cropId || raw?.cropName || Array.isArray(raw?.pests)
       ? [
@@ -658,27 +692,25 @@ export function hydrateForm(raw: any): PrescriptionForm {
   const territoryId = refId(raw?.territoryId || territory);
   const territoryName =
     raw?.territoryName ||
-    (territory && typeof territory === "object"
-      ? territory.territoryName || territory.name || ""
+    (typeof territory === "object"
+      ? territory?.territoryName || territory?.name || ""
       : typeof territory === "string"
         ? territory
-        : "") ||
-    "";
+        : "");
 
   return {
-    salutation: raw?.title === "MS" || raw?.gender === "FEMALE" ? "MS" : "MR",
+    salutation:
+      raw?.title === "MS" || raw?.gender === "FEMALE" ? "MS" : "MR",
     farmerName: raw?.farmerName || "",
     farmerMobile: raw?.farmerMobile || raw?.farmerPhone || "",
     whatsappAvailable: Boolean(raw?.whatsappAvailable),
-    territoryId: territoryId ? String(territoryId) : "",
+    territoryId,
     territoryName,
     crops,
   };
 }
 
-/* -------------------------------------------------------------------------- */
-/* List helpers                                                                */
-/* -------------------------------------------------------------------------- */
+/* -------------------------------- List ---------------------------------- */
 
 export function prescriptionCrops(item: any): string {
   if (Array.isArray(item?.crops) && item.crops.length) {
@@ -686,6 +718,7 @@ export function prescriptionCrops(item: any): string {
       .map((crop: any) => crop?.cropName || crop?.cropOther || "ফসল")
       .join(", ");
   }
+
   return item?.cropName || item?.cropOther || "—";
 }
 
@@ -699,8 +732,10 @@ export function prescriptionFarmer(item: any): string {
 
 export function formatDate(value: unknown): string {
   if (!value) return "—";
+
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) return "—";
+
   return date.toLocaleDateString("bn-BD", {
     year: "numeric",
     month: "short",
