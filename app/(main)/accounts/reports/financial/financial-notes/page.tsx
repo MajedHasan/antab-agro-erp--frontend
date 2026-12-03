@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import api from "@/lib/api";
 import { toast } from "sonner";
 import {
-  Plus, Search, Loader2, Edit3, Trash2, CheckCircle2, Lock, Unlock,
+  Plus, Search, Loader2, Edit3, Trash2, CheckCircle2,
   ArrowUp, ArrowDown, BookOpen, Eye, X, RefreshCw, AlertCircle,
   ChevronDown, ChevronRight, Sparkles, FileText, Table as TableIcon,
   TrendingUp, Clock, Link2, Printer,
@@ -44,11 +45,11 @@ type RawAccount = {
   closingBalance?: number;
 };
 
-type RolledLeaf = { account: string; code: string; name: string; snapshotBalance: number; currentBalance?: number };
+type RolledLeaf = { account: string; code: string; name: string; snapshotBalance: number; comparativeBalance?: number; currentBalance?: number };
 type RelatedAccount = {
   account: string; accountCode?: string; accountName?: string;
   isParentRollup?: boolean; rolledUpLeaves?: RolledLeaf[];
-  snapshotBalance: number; currentBalance?: number;
+  snapshotBalance: number; comparativeBalance?: number; currentBalance?: number;
 };
 
 type NoteSection = { _id?: string; heading?: string; body: string; kind: "NARRATIVE" | "BULLETS" | "TABLE" | "SUB_NOTE"; order: number };
@@ -56,8 +57,16 @@ type NoteVersion = { _id?: string; versionNo: number; content: string; summary?:
 type FinancialNote = {
   _id: string; noteNo: string; displayOrder: number; title: string;
   statement: StatementType; noteType: NoteType; year: number;
+  periodStart?: string; periodEnd?: string;
+  comparativePeriodStart?: string; comparativePeriodEnd?: string;
+  annexureTitle?: string;
   summary?: string;
-  statementRef?: { lineItem?: string; accountCode?: string };
+  statementRef?: {
+    lineItem?: string;
+    accountCode?: string;
+    reportType?: string;
+    lineCode?: string;
+  };
   relatedAccounts: RelatedAccount[]; sections: NoteSection[];
   versions: NoteVersion[]; isDraft: boolean;
   finalisedAt?: string; finalisedBy?: string;
@@ -66,14 +75,28 @@ type FinancialNote = {
 
 type FormState = {
   title: string; statement: StatementType; noteType: NoteType; year: number;
+  periodStart: string; periodEnd: string;
+  comparativePeriodStart: string; comparativePeriodEnd: string;
+  annexureTitle: string; reportType: string; lineCode: string;
   summary: string; statementLine: string;
   sections: NoteSection[];
   accounts: { accountId: string }[];
   isDraft: boolean;
 };
 
+type ReportLine = {
+  reportType: "FINANCIAL_POSITION" | "PROFIT_LOSS" | "CHANGES_IN_EQUITY";
+  lineCode: string;
+  lineLabel: string;
+};
+
 /* ---------------- Constants ---------------- */
 const STATEMENTS: StatementType[] = ["Balance Sheet", "Income Statement", "Cash Flow", "Equity Statement", "Notes"];
+const REPORT_TYPE_FOR_STATEMENT: Partial<Record<StatementType, ReportLine["reportType"]>> = {
+  "Balance Sheet": "FINANCIAL_POSITION",
+  "Income Statement": "PROFIT_LOSS",
+  "Equity Statement": "CHANGES_IN_EQUITY",
+};
 
 const NOTE_TYPE_META: Record<NoteType, { label: string; icon: typeof FileText; hint: string }> = {
   BASIS_OF_PREPARATION: { label: "Basis of preparation", icon: FileText, hint: "Note 1 typically. Narrative: measurement basis, going concern, compliance." },
@@ -98,7 +121,7 @@ function mdToHtml(md?: string) {
   h = h.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   h = h.replace(/(^|[^_])_(.+?)_([^_]|$)/g, "$1<em>$2</em>$3");
   h = h.replace(/^- (.+)$/gm, "<li>$1</li>");
-  h = h.replace(/(<li>.*?<\/li>\s*)+/gs, (m) => `<ul>${m}</ul>`);
+  h = h.replace(/(<li>[\s\S]*?<\/li>\s*)+/g, (m) => `<ul>${m}</ul>`);
   return h.split(/\n{2,}/).map((p) => (p.startsWith("<ul>") ? p : `<p>${p.replace(/\n/g, "<br/>")}</p>`)).join("");
 }
 
@@ -290,6 +313,7 @@ function NotePreview({ note }: { note: FinancialNote }) {
         </div>
       </td>
       <td className="px-3 py-1.5 text-right text-xs tabular-nums text-slate-800">{drCr(ra.snapshotBalance)}</td>
+      <td className="px-3 py-1.5 text-right text-xs tabular-nums text-slate-600">{drCr(ra.comparativeBalance || 0)}</td>
     </tr>
   ));
 
@@ -299,7 +323,7 @@ function NotePreview({ note }: { note: FinancialNote }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
-            {note.statement} · FY {note.year}
+            {note.statement} · {fmtDate(note.periodStart)} to {fmtDate(note.periodEnd)}
           </div>
           <h2 className="mt-0.5 text-lg font-bold text-slate-900">
             <span className="font-mono text-slate-500">{note.noteNo}</span> — {note.title}
@@ -314,8 +338,8 @@ function NotePreview({ note }: { note: FinancialNote }) {
           )}
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Badge className={cn("border text-[10px] font-semibold", note.isDraft ? "border-amber-200 bg-amber-50 text-amber-700" : "border-[#3aa838]/30 bg-[#3aa838]/10 text-[#2f8a2f]")}>
-            {note.isDraft ? "Draft" : <><Lock className="mr-0.5 h-2.5 w-2.5" />Final</>}
+          <Badge className="border border-[#3aa838]/30 bg-[#3aa838]/10 text-[10px] font-semibold text-[#2f8a2f]">
+            Editable
           </Badge>
           <span className="text-[10px] text-muted-foreground">
             {meta?.label} · v{latest?.versionNo || 1}
@@ -347,15 +371,20 @@ function NotePreview({ note }: { note: FinancialNote }) {
       {note.relatedAccounts?.length > 0 && (
         <div className="overflow-hidden rounded-lg border border-slate-200">
           <div className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-            {note.noteType === "AGING" ? "Accounts by aging" : "Linked accounts"}
+            {note.annexureTitle || (note.noteType === "AGING" ? "Accounts by aging annexure" : "Account-head annexure")}
           </div>
           <table className="w-full text-xs">
             <thead className="bg-slate-50/70">
               <tr>
                 <th className="px-3 py-1.5 text-left font-medium text-slate-600">Account</th>
                 <th className="px-3 py-1.5 text-right font-medium text-slate-600">
-                  {note.noteType === "MOVEMENT" ? "Closing (snapshot)" : "Balance (snapshot)"}
+                  {note.statementRef?.reportType === "PROFIT_LOSS"
+                    ? "Period movement"
+                    : note.noteType === "MOVEMENT"
+                      ? "Period-end balance"
+                      : "Period-end"}
                 </th>
+                <th className="px-3 py-1.5 text-right font-medium text-slate-600">Comparative</th>
               </tr>
             </thead>
             <tbody>{accountRows}</tbody>
@@ -371,11 +400,11 @@ export default function FinancialStatementNotesPage() {
   const [notes, setNotes] = useState<FinancialNote[]>([]);
   const [loading, setLoading] = useState(false);
   const [accounts, setAccounts] = useState<RawAccount[]>([]);
+  const [reportLines, setReportLines] = useState<ReportLine[]>([]);
 
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState<string>("All");
   const [statementFilter, setStatementFilter] = useState<"All" | StatementType>("All");
-  const [statusFilter, setStatusFilter] = useState<"all" | "draft" | "final">("all");
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [formOpen, setFormOpen] = useState(false);
@@ -387,9 +416,18 @@ export default function FinancialStatementNotesPage() {
   const [saving, setSaving] = useState(false);
 
   function emptyForm(): FormState {
+    const year = new Date().getFullYear();
     return {
       title: "", statement: "Balance Sheet", noteType: "TABULAR",
-      year: new Date().getFullYear(), summary: "", statementLine: "",
+      year,
+      periodStart: `${year}-01-01`,
+      periodEnd: `${year}-12-31`,
+      comparativePeriodStart: `${year - 1}-01-01`,
+      comparativePeriodEnd: `${year - 1}-12-31`,
+      annexureTitle: "Account-head annexure",
+      reportType: "FINANCIAL_POSITION",
+      lineCode: "",
+      summary: "", statementLine: "",
       sections: [{ heading: "", body: "", kind: "NARRATIVE", order: 0 }],
       accounts: [], isDraft: true,
     };
@@ -402,19 +440,37 @@ export default function FinancialStatementNotesPage() {
       if (search.trim()) params.q = search.trim();
       if (yearFilter !== "All") params.year = yearFilter;
       if (statementFilter !== "All") params.statement = statementFilter;
-      if (statusFilter !== "all") params.status = statusFilter;
       const res = await api.get("/reports/financial-notes", { params });
       setNotes(res.data?.data || []);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Failed to load notes");
     } finally { setLoading(false); }
-  }, [search, yearFilter, statementFilter, statusFilter]);
+  }, [search, yearFilter, statementFilter]);
 
   const fetchAccounts = useCallback(async () => {
     try {
-      const res = await api.get("/reports/financial-notes/account-tree");
-      setAccounts(res.data?.data || []);
-    } catch {}
+      const [treeResponse, mappingsResponse] = await Promise.all([
+        api.get("/reports/financial-notes/account-tree"),
+        api.get("/reports/financial/mappings"),
+      ]);
+      setAccounts(treeResponse.data?.data || []);
+      const mappedAccounts = mappingsResponse.data?.data?.accounts || [];
+      const lines = new Map<string, ReportLine>();
+      for (const account of mappedAccounts) {
+        for (const mapping of account.reportMappings || []) {
+          if (mapping.section === "unmapped") continue;
+          const key = `${mapping.reportType}:${mapping.lineCode}`;
+          lines.set(key, {
+            reportType: mapping.reportType,
+            lineCode: mapping.lineCode,
+            lineLabel: mapping.lineLabel,
+          });
+        }
+      }
+      setReportLines(Array.from(lines.values()).sort((a, b) => a.lineLabel.localeCompare(b.lineLabel)));
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || "Failed to load account heads and report lines");
+    }
   }, []);
 
   useEffect(() => { fetchNotes(); }, [fetchNotes]);
@@ -442,9 +498,19 @@ export default function FinancialStatementNotesPage() {
 
   const openCreate = () => { setForm(emptyForm()); setEditingNote(null); setFormOpen(true); };
   const openEdit = (note: FinancialNote) => {
+    const periodStart = note.periodStart?.slice(0, 10) || `${note.year}-01-01`;
+    const periodEnd = note.periodEnd?.slice(0, 10) || `${note.year}-12-31`;
     setForm({
       title: note.title, statement: note.statement, noteType: note.noteType,
-      year: note.year, summary: note.summary || "",
+      year: note.year,
+      periodStart,
+      periodEnd,
+      comparativePeriodStart: note.comparativePeriodStart?.slice(0, 10) || `${note.year - 1}-01-01`,
+      comparativePeriodEnd: note.comparativePeriodEnd?.slice(0, 10) || `${note.year - 1}-12-31`,
+      annexureTitle: note.annexureTitle || "Account-head annexure",
+      reportType: note.statementRef?.reportType || "",
+      lineCode: note.statementRef?.lineCode || "",
+      summary: note.summary || "",
       statementLine: note.statementRef?.lineItem || "",
       sections: (note.sections?.length ? note.sections : [{ heading: "", body: note.versions[0]?.content || "", kind: "NARRATIVE", order: 0 }]),
       accounts: note.relatedAccounts.map((ra) => ({ accountId: ra.account })),
@@ -462,63 +528,50 @@ export default function FinancialStatementNotesPage() {
     finally { setViewLoading(false); }
   };
 
-  const saveNote = async (publish: boolean) => {
+  const saveNote = async () => {
     if (!form.title.trim()) return toast.error("Title is required");
+    if (!form.periodStart || !form.periodEnd || form.periodStart > form.periodEnd) {
+      return toast.error("Choose a valid reporting period");
+    }
     setSaving(true);
     try {
       const payload: any = {
         title: form.title.trim(),
         statement: form.statement,
         noteType: form.noteType,
-        year: form.year,
+        year: Number(form.periodEnd.slice(0, 4)),
+        periodStart: form.periodStart,
+        periodEnd: form.periodEnd,
+        comparativePeriodStart: form.comparativePeriodStart || undefined,
+        comparativePeriodEnd: form.comparativePeriodEnd || undefined,
+        annexureTitle: form.annexureTitle.trim() || undefined,
         summary: form.summary.trim(),
-        statementRef: form.statementLine.trim() ? { lineItem: form.statementLine.trim() } : undefined,
+        statementRef: form.statementLine.trim()
+          ? {
+              lineItem: form.statementLine.trim(),
+              reportType: form.reportType || undefined,
+              lineCode: form.lineCode || undefined,
+            }
+          : undefined,
         sections: form.sections.filter((s) => s.heading?.trim() || s.body?.trim()),
         relatedAccounts: form.accounts.map((a) => ({ accountId: a.accountId })),
         isDraft: true,
       };
       let noteId = editingNote?._id;
       if (editingNote) {
-        if (!editingNote.isDraft) payload.forceFinalised = true;
         await api.put(`/reports/financial-notes/${noteId}`, payload);
       } else {
         const res = await api.post("/reports/financial-notes", payload);
         noteId = res.data?.data?._id;
       }
-      if (publish && noteId) {
-        await api.post(`/reports/financial-notes/${noteId}/finalise`);
-        toast.success("Note saved and finalised");
-      } else toast.success(editingNote ? "New version saved" : "Saved as draft");
+      toast.success(editingNote ? "Note updated with a new version" : "Note saved");
       setFormOpen(false); fetchNotes();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Save failed");
     } finally { setSaving(false); }
   };
 
-  const finaliseNote = async (note: FinancialNote) => {
-    if (!confirm(`Finalise "${note.noteNo}"? This will lock it and re-snapshot account balances.`)) return;
-    setActionLoading(note._id);
-    try {
-      await api.post(`/reports/financial-notes/${note._id}/finalise`);
-      toast.success("Finalised"); fetchNotes();
-      if (viewing?._id === note._id) openView(note);
-    } catch (err: any) { toast.error(err?.response?.data?.message || "Failed"); }
-    finally { setActionLoading(null); }
-  };
-
-  const reopenNote = async (note: FinancialNote) => {
-    if (!confirm(`Reopen "${note.noteNo}"?`)) return;
-    setActionLoading(note._id);
-    try {
-      await api.post(`/reports/financial-notes/${note._id}/reopen`);
-      toast.success("Reopened"); fetchNotes();
-      if (viewing?._id === note._id) openView(note);
-    } catch (err: any) { toast.error(err?.response?.data?.message || "Failed"); }
-    finally { setActionLoading(null); }
-  };
-
   const deleteNote = async (note: FinancialNote) => {
-    if (!note.isDraft) return toast.error("Reopen before deleting");
     if (!confirm(`Delete "${note.noteNo}"?`)) return;
     setActionLoading(note._id);
     try {
@@ -548,17 +601,18 @@ export default function FinancialStatementNotesPage() {
       <tr>
         <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0">${ra.accountCode || ""} — ${ra.accountName || ra.account}</td>
         <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace">${drCr(ra.snapshotBalance)}</td>
+        <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace">${drCr(ra.comparativeBalance || 0)}</td>
       </tr>`).join("");
     return `
 <div style="font-family:Inter,sans-serif;max-width:900px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
   <div style="background:#0f172a;padding:20px 28px;color:#fff">
     <div style="font-size:20px;font-weight:800">${note.noteNo} — ${note.title}</div>
-    <div style="font-size:12px;opacity:.85;margin-top:3px">${note.statement} · FY ${note.year} · ${note.isDraft ? "DRAFT" : "FINAL"}</div>
+    <div style="font-size:12px;opacity:.85;margin-top:3px">${note.statement} · ${fmtDate(note.periodStart)} to ${fmtDate(note.periodEnd)}</div>
   </div>
   <div style="padding:20px 28px">
     ${note.summary ? `<div style="font-size:12px;font-style:italic;color:#475569;margin-bottom:12px">${note.summary}</div>` : ""}
     ${sections}
-    ${rows ? `<table style="width:100%;border-collapse:collapse;margin-top:16px;font-size:12px"><thead><tr style="background:#f1f5f9"><th style="text-align:left;padding:6px 8px">Account</th><th style="text-align:right;padding:6px 8px">Snapshot Balance</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${rows ? `<div style="font-weight:700;margin-top:18px">${note.annexureTitle || "Account-head annexure"}</div><table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:12px"><thead><tr style="background:#f1f5f9"><th style="text-align:left;padding:6px 8px">Account</th><th style="text-align:right;padding:6px 8px">${note.statementRef?.reportType === "PROFIT_LOSS" ? "Period movement" : "Period end"}</th><th style="text-align:right;padding:6px 8px">Comparative</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
   </div>
   <div style="background:#f8fafc;padding:10px 28px;font-size:10px;color:#94a3b8;display:flex;justify-content:space-between">
     <div>Version ${latest?.versionNo || 1} · ${latest?.author || "System"} · ${fmtDate(latest?.createdAt)}</div>
@@ -567,8 +621,8 @@ export default function FinancialStatementNotesPage() {
 </div>`;
   };
 
-  const hasAnyFilter = Boolean(search) || yearFilter !== "All" || statementFilter !== "All" || statusFilter !== "all";
-  const clearFilters = () => { setSearch(""); setYearFilter("All"); setStatementFilter("All"); setStatusFilter("all"); };
+  const hasAnyFilter = Boolean(search) || yearFilter !== "All" || statementFilter !== "All";
+  const clearFilters = () => { setSearch(""); setYearFilter("All"); setStatementFilter("All"); };
 
   /* ---------------- Render ---------------- */
   return (
@@ -583,13 +637,16 @@ export default function FinancialStatementNotesPage() {
             <div className="min-w-0">
               <h1 className="text-base font-semibold leading-tight">Financial Statement Notes</h1>
               <p className="truncate text-[11px] text-muted-foreground">
-                {notes.length} note{notes.length === 1 ? "" : "s"} ·{" "}
-                {notes.filter((n) => n.isDraft).length} draft ·{" "}
-                {notes.filter((n) => !n.isDraft).length} final
+                {notes.length} disclosure{notes.length === 1 ? "" : "s"} · linked to account heads and reporting periods
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline" className="h-8">
+              <Link href="/accounts/reports/financial/report-mapping">
+                <Link2 className="mr-1.5 h-3.5 w-3.5" /> Report mapping
+              </Link>
+            </Button>
             <Button size="sm" onClick={openCreate} className="h-8 bg-[#3aa838] text-white hover:bg-[#2f8a2f]">
               <Plus className="mr-1.5 h-3.5 w-3.5" /> New Note
             </Button>
@@ -613,11 +670,6 @@ export default function FinancialStatementNotesPage() {
             <select value={statementFilter} onChange={(e) => setStatementFilter(e.target.value as any)} className="h-9 rounded-md border border-input bg-background px-2 text-xs focus:ring-2 focus:ring-[#3aa838]">
               <option value="All">All statements</option>
               {STATEMENTS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} className="h-9 rounded-md border border-input bg-background px-2 text-xs focus:ring-2 focus:ring-[#3aa838]">
-              <option value="all">All status</option>
-              <option value="draft">Draft</option>
-              <option value="final">Final</option>
             </select>
             {hasAnyFilter && (
               <Button variant="ghost" size="sm" onClick={clearFilters} className="h-9 text-slate-500">
@@ -685,11 +737,7 @@ export default function FinancialStatementNotesPage() {
                                   <Badge className="border border-slate-200 bg-slate-50 text-[9px] font-medium text-slate-600">
                                     <Icon className="mr-0.5 h-2.5 w-2.5" />{meta?.label}
                                   </Badge>
-                                  {note.isDraft ? (
-                                    <Badge className="border border-amber-200 bg-amber-50 text-[9px] font-semibold text-amber-700">Draft</Badge>
-                                  ) : (
-                                    <Badge className="border border-[#3aa838]/30 bg-[#3aa838]/10 text-[9px] font-semibold text-[#2f8a2f]"><Lock className="mr-0.5 h-2.5 w-2.5" />Final</Badge>
-                                  )}
+                                  <Badge className="border border-[#3aa838]/30 bg-[#3aa838]/10 text-[9px] font-semibold text-[#2f8a2f]">Editable</Badge>
                                 </div>
                                 {note.statementRef?.lineItem && (
                                   <div className="mt-0.5 text-[10px] text-slate-500">
@@ -709,16 +757,7 @@ export default function FinancialStatementNotesPage() {
                             <div className="flex shrink-0 items-center gap-0.5">
                               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openView(note)} title="View"><Eye className="h-3.5 w-3.5" /></Button>
                               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(note)} title="Edit"><Edit3 className="h-3.5 w-3.5" /></Button>
-                              {note.isDraft ? (
-                                <Button size="sm" variant="outline" className="h-7 border-[#3aa838]/40 px-2 text-[10px] text-[#2f8a2f] hover:bg-[#3aa838]/5 hover:text-[#2f8a2f]" onClick={() => finaliseNote(note)} disabled={actionLoading === note._id}>
-                                  <Lock className="mr-0.5 h-3 w-3" /> Finalise
-                                </Button>
-                              ) : (
-                                <Button size="sm" variant="outline" className="h-7 border-slate-300 px-2 text-[10px] text-slate-700 hover:bg-slate-100" onClick={() => reopenNote(note)} disabled={actionLoading === note._id}>
-                                  <Unlock className="mr-0.5 h-3 w-3" /> Reopen
-                                </Button>
-                              )}
-                              <Button size="icon" variant="ghost" className="h-7 w-7 text-rose-600 hover:bg-rose-50 hover:text-rose-700" onClick={() => deleteNote(note)} disabled={!note.isDraft || actionLoading === note._id}>
+                              <Button size="icon" variant="ghost" className="h-7 w-7 text-rose-600 hover:bg-rose-50 hover:text-rose-700" onClick={() => deleteNote(note)} disabled={actionLoading === note._id}>
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             </div>
@@ -747,7 +786,7 @@ export default function FinancialStatementNotesPage() {
                 <div><b className="text-slate-900">Pick a parent</b> → children auto-included in the balance, disabled in the picker (prevents double-counting).</div>
                 <div><b className="text-slate-900">Cross-reference</b> every note to the face-of-statement line item it explains.</div>
                 <div><b className="text-slate-900">Note types</b> drive the layout: MOVEMENT gets opening/additions/disposals, AGING gets buckets, TABULAR gets a simple table.</div>
-                <div><b className="text-slate-900">Finalise</b> → locks the note + re-snapshots balances. Reopen to edit.</div>
+                <div><b className="text-slate-900">Edit anytime</b> → every save creates a version; account balances are calculated for the selected reporting dates.</div>
               </CardContent>
             </Card>
           </aside>
@@ -805,17 +844,62 @@ export default function FinancialStatementNotesPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Statement *</Label>
-                <select value={form.statement} onChange={(e) => setForm((f) => ({ ...f, statement: e.target.value as StatementType }))} className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs focus:ring-2 focus:ring-[#3aa838]">
+                <select value={form.statement} onChange={(e) => {
+                  const statement = e.target.value as StatementType;
+                  setForm((f) => ({
+                    ...f,
+                    statement,
+                    reportType: REPORT_TYPE_FOR_STATEMENT[statement] || "",
+                    lineCode: "",
+                    statementLine: "",
+                  }));
+                }} className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs focus:ring-2 focus:ring-[#3aa838]">
                   {STATEMENTS.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Year *</Label>
-                <Input type="number" value={form.year} onChange={(e) => setForm((f) => ({ ...f, year: Number(e.target.value) || new Date().getFullYear() }))} className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+                <Label className="text-xs">Account balance annexure title</Label>
+                <Input value={form.annexureTitle} onChange={(e) => setForm((f) => ({ ...f, annexureTitle: e.target.value }))} placeholder="e.g. Annexure A — Trade receivables" className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Reporting period starts *</Label>
+                <Input type="date" value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Reporting period ends *</Label>
+                <Input type="date" value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Comparative period starts</Label>
+                <Input type="date" value={form.comparativePeriodStart} onChange={(e) => setForm((f) => ({ ...f, comparativePeriodStart: e.target.value }))} className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Comparative period ends</Label>
+                <Input type="date" value={form.comparativePeriodEnd} onChange={(e) => setForm((f) => ({ ...f, comparativePeriodEnd: e.target.value }))} className="h-9 text-sm focus-visible:ring-[#3aa838]" />
               </div>
               <div className="space-y-1 col-span-2">
-                <Label className="text-xs">Statement cross-reference line (optional)</Label>
-                <Input value={form.statementLine} onChange={(e) => setForm((f) => ({ ...f, statementLine: e.target.value }))} placeholder="e.g. Trade Receivables (appears on BS face)" className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+                <Label className="text-xs">Statement line reference (optional)</Label>
+                {REPORT_TYPE_FOR_STATEMENT[form.statement] ? (
+                  <select
+                    value={form.lineCode}
+                    onChange={(e) => {
+                      const line = reportLines.find((item) => item.lineCode === e.target.value && item.reportType === form.reportType);
+                      setForm((f) => ({
+                        ...f,
+                        lineCode: line?.lineCode || "",
+                        statementLine: line?.lineLabel || "",
+                      }));
+                    }}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs focus:ring-2 focus:ring-[#3aa838]"
+                  >
+                    <option value="">Not linked to a statement line</option>
+                    {reportLines.filter((line) => line.reportType === form.reportType).map((line) => (
+                      <option key={line.lineCode} value={line.lineCode}>{line.lineLabel}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <Input value={form.statementLine} onChange={(e) => setForm((f) => ({ ...f, statementLine: e.target.value }))} placeholder="Optional line or disclosure reference" className="h-9 text-sm focus-visible:ring-[#3aa838]" />
+                )}
               </div>
               <div className="space-y-1 col-span-2">
                 <Label className="text-xs">Summary</Label>
@@ -832,7 +916,7 @@ export default function FinancialStatementNotesPage() {
                 onChange={(ids) => setForm((f) => ({ ...f, accounts: ids.map((id) => ({ accountId: id })) }))}
               />
               <p className="text-[10px] text-muted-foreground">
-                Selecting a parent automatically rolls up its children — children are then locked.
+                Selecting a parent includes its descendant account balances so the same balance is not counted twice.
               </p>
             </div>
 
@@ -882,12 +966,9 @@ export default function FinancialStatementNotesPage() {
 
             <DialogFooter className="flex-wrap gap-2">
               <Button variant="ghost" onClick={() => setFormOpen(false)} className="text-xs">Cancel</Button>
-              <Button variant="outline" onClick={() => saveNote(false)} disabled={saving} className="text-xs">
-                {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Save Draft
-              </Button>
-              <Button onClick={() => saveNote(true)} disabled={saving} className="bg-[#3aa838] text-white hover:bg-[#2f8a2f] text-xs">
-                {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}
-                Save & Finalise
+              <Button onClick={saveNote} disabled={saving} className="bg-[#3aa838] text-white hover:bg-[#2f8a2f] text-xs">
+                {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                Save note
               </Button>
             </DialogFooter>
           </div>
@@ -902,8 +983,7 @@ export default function FinancialStatementNotesPage() {
               <div>
                 <DialogTitle className="text-base">{viewing?.noteNo} — {viewing?.title}</DialogTitle>
                 <DialogDescription className="mt-0.5 text-[11px]">
-                  {viewing?.statement} · FY {viewing?.year} · {viewing?.isDraft ? "Draft" : "Final"}
-                  {viewing?.finalisedAt ? ` · Finalised ${fmtDate(viewing.finalisedAt)}` : ""}
+                  {viewing?.statement} · {fmtDate(viewing?.periodStart)} to {fmtDate(viewing?.periodEnd)} · editable
                 </DialogDescription>
               </div>
               {viewing && (
@@ -948,16 +1028,7 @@ export default function FinancialStatementNotesPage() {
               <DialogFooter className="flex-wrap gap-2">
                 <Button variant="ghost" onClick={() => setViewing(null)} className="text-xs">Close</Button>
                 <Button variant="outline" onClick={() => { if (viewing) { setViewing(null); openEdit(viewing); } }} className="text-xs"><Edit3 className="mr-1.5 h-3.5 w-3.5" /> Edit</Button>
-                {viewing.isDraft ? (
-                  <Button onClick={() => finaliseNote(viewing)} disabled={actionLoading === viewing._id} className="bg-[#3aa838] text-white hover:bg-[#2f8a2f] text-xs">
-                    <Lock className="mr-1.5 h-3.5 w-3.5" />Finalise
-                  </Button>
-                ) : (
-                  <Button onClick={() => reopenNote(viewing)} disabled={actionLoading === viewing._id} className="bg-amber-600 text-white hover:bg-amber-700 text-xs">
-                    <Unlock className="mr-1.5 h-3.5 w-3.5" />Reopen
-                  </Button>
-                )}
-                <Button variant="outline" onClick={() => deleteNote(viewing)} disabled={!viewing.isDraft || actionLoading === viewing._id} className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 text-xs">
+                <Button variant="outline" onClick={() => deleteNote(viewing)} disabled={actionLoading === viewing._id} className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 text-xs">
                   <Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete
                 </Button>
               </DialogFooter>

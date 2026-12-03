@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Download, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Download, RefreshCw, AlertCircle, CheckCircle2, Settings2 } from "lucide-react";
 import api from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -45,19 +46,23 @@ const currency = (n: number) =>
     maximumFractionDigits: 2,
   }).format(Math.abs(n));
 
+const localDateValue = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
 function drCrLabel(n: number) {
   if (Math.abs(n) < 0.005) return "—";
-  return `৳ ${currency(n)} ${n >= 0 ? "DR" : "CR"}`;
+  return n < 0 ? `(৳ ${currency(n)})` : `৳ ${currency(n)}`;
 }
 
 export default function StatementOfFinancialPositionPage() {
   const [asOfDate, setAsOfDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
+    localDateValue(new Date()),
   );
-  const [year, setYear] = useState<number>(() => new Date().getFullYear());
+  const year = Number(asOfDate.slice(0, 4)) || new Date().getFullYear();
   const [showComparative, setShowComparative] = useState(true);
 
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
+  const [unmappedCount, setUnmappedCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,12 +77,12 @@ export default function StatementOfFinancialPositionPage() {
         {
           params: {
             asOfDate,
-            year,
             comparative: String(showComparative),
           },
         },
       );
       const groups = res?.data?.groups ?? [];
+      setUnmappedCount(Array.isArray(res?.data?.unmapped) ? res.data.unmapped.length : 0);
       const flat: AccountRow[] = groups.flatMap((g: any) =>
         (g.accounts || []).map((a: any) => ({
           id: String(a.id ?? a._id ?? uid("a_")),
@@ -99,6 +104,8 @@ export default function StatementOfFinancialPositionPage() {
       );
       setAccounts(flat);
     } catch (err: any) {
+      setAccounts([]);
+      setUnmappedCount(0);
       setError(
         err?.response?.data?.message || err?.message || "Failed to load report",
       );
@@ -110,7 +117,7 @@ export default function StatementOfFinancialPositionPage() {
   useEffect(() => {
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asOfDate, year, showComparative]);
+  }, [asOfDate, showComparative]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, AccountRow[]>();
@@ -154,6 +161,7 @@ export default function StatementOfFinancialPositionPage() {
   }, [accounts, grouped, showComparative]);
 
   const balanced =
+    unmappedCount === 0 &&
     Math.abs(totals.assetsTotal - totals.liabilitiesPlusEquity) < 0.005;
 
   const exportCsv = () => {
@@ -277,6 +285,9 @@ export default function StatementOfFinancialPositionPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+              <Link href="/accounts/reports/financial/report-mapping"><Settings2 className="mr-1.5 h-3.5 w-3.5" /> Report mapping</Link>
+            </Button>
             <Button variant="outline" size="sm" className="h-8 text-xs" onClick={exportCsv}>
               <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
             </Button>
@@ -291,7 +302,7 @@ export default function StatementOfFinancialPositionPage() {
 
         {/* Controls */}
         <Card className="mb-3 border-slate-200 shadow-sm">
-          <CardContent className="grid gap-3 p-3 md:grid-cols-4">
+          <CardContent className="grid gap-3 p-3 md:grid-cols-3">
             <div className="space-y-1">
               <Label className="text-[11px] text-slate-600">As at date</Label>
               <Input
@@ -300,18 +311,6 @@ export default function StatementOfFinancialPositionPage() {
                 onChange={(e) => setAsOfDate(e.target.value)}
                 className="h-9 text-xs focus-visible:ring-[#3aa838]"
               />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-[11px] text-slate-600">Year</Label>
-              <select
-                value={String(year)}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-[#3aa838]"
-              >
-                {[year - 1, year, year + 1].map((y) => (
-                  <option key={y} value={String(y)}>{y}</option>
-                ))}
-              </select>
             </div>
             <div className="space-y-1">
               <Label className="text-[11px] text-slate-600">Comparative</Label>
@@ -346,6 +345,14 @@ export default function StatementOfFinancialPositionPage() {
             {error && (
               <div className="md:col-span-4 rounded-md border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] text-rose-700">
                 {error}
+              </div>
+            )}
+            {unmappedCount > 0 && (
+              <div className="md:col-span-4 flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                <span>{unmappedCount} account head(s) with balances are not mapped. Totals are incomplete until reviewed.</span>
+                <Button asChild size="sm" variant="outline" className="h-7 bg-white text-xs">
+                  <Link href="/accounts/reports/financial/report-mapping">Review mappings</Link>
+                </Button>
               </div>
             )}
           </CardContent>

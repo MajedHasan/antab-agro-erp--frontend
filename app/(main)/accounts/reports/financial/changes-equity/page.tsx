@@ -1,205 +1,251 @@
-// app/accounts/reports/financial-reports/statement-of-changes-in-equity/page.tsx
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { AlertCircle, Download, Printer, RefreshCw, Settings2, TrendingUp } from "lucide-react";
+import { toast } from "sonner";
+import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Download, Printer, TrendingUp } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
-type EquityRow = {
+type EquityAccount = {
+  accountId: string;
+  code: string;
+  name: string;
+  lineCode: string;
+  opening: number;
+  movement: number;
+  closing: number;
+  comparativeOpening?: number;
+  comparativeMovement?: number;
+  comparativeClosing?: number;
+};
+type EquitySection = {
+  section: string;
   label: string;
-  shareCapital: number;
-  retainedEarnings: number;
-  revaluationReserve: number;
-  otherReserves: number;
+  accounts: EquityAccount[];
+  opening: number;
+  movement: number;
+  closing: number;
+  comparativeOpening?: number;
+  comparativeMovement?: number;
+  comparativeClosing?: number;
+};
+type EquityReport = {
+  rows: EquitySection[];
+  totals: {
+    opening: number;
+    movement: number;
+    closing: number;
+    comparativeOpening?: number;
+    comparativeMovement?: number;
+    comparativeClosing?: number;
+  };
+  notes: Record<string, { noteNo: string; title: string }[]>;
+  unmapped: { code: string; name: string; opening: number; movement: number; closing: number }[];
 };
 
-type EquityStatement = {
-  opening: EquityRow;
-  profitForPeriod: EquityRow;
-  oci: EquityRow;
-  ownerContribution: EquityRow;
-  dividends: EquityRow;
-  transfers: EquityRow;
+const startOfYear = (date: Date) => `${date.getFullYear()}-01-01`;
+const localDateValue = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const priorYearDate = (value: string) => {
+  const [year, month, day] = value.split("-").map(Number);
+  const priorYear = year - 1;
+  const clampedDay = Math.min(day, new Date(Date.UTC(priorYear, month, 0)).getUTCDate());
+  return `${priorYear}-${String(month).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+};
+const money = (amount: number) => {
+  const value = new Intl.NumberFormat("en-BD", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(amount || 0));
+  return amount < -0.005 ? `(৳ ${value})` : `৳ ${value}`;
 };
 
-const DATA: Record<string, EquityStatement> = {
-  "2025": {
-    opening: { label: "Opening balance", shareCapital: 1_000_000, retainedEarnings: 350_000, revaluationReserve: 100_000, otherReserves: 50_000 },
-    profitForPeriod: { label: "Profit for the period", shareCapital: 0, retainedEarnings: 220_000, revaluationReserve: 0, otherReserves: 0 },
-    oci: { label: "Other comprehensive income", shareCapital: 0, retainedEarnings: 0, revaluationReserve: 30_000, otherReserves: 0 },
-    ownerContribution: { label: "Issue of share capital", shareCapital: 250_000, retainedEarnings: 0, revaluationReserve: 0, otherReserves: 0 },
-    dividends: { label: "Dividends paid", shareCapital: 0, retainedEarnings: -120_000, revaluationReserve: 0, otherReserves: 0 },
-    transfers: { label: "Transfer to reserves", shareCapital: 0, retainedEarnings: -50_000, revaluationReserve: 0, otherReserves: 50_000 },
-  },
-  "2024": {
-    opening: { label: "Opening balance", shareCapital: 800_000, retainedEarnings: 200_000, revaluationReserve: 70_000, otherReserves: 30_000 },
-    profitForPeriod: { label: "Profit for the period", shareCapital: 0, retainedEarnings: 150_000, revaluationReserve: 0, otherReserves: 0 },
-    oci: { label: "Other comprehensive income", shareCapital: 0, retainedEarnings: 0, revaluationReserve: 30_000, otherReserves: 0 },
-    ownerContribution: { label: "Issue of share capital", shareCapital: 200_000, retainedEarnings: 0, revaluationReserve: 0, otherReserves: 0 },
-    dividends: { label: "Dividends paid", shareCapital: 0, retainedEarnings: -70_000, revaluationReserve: 0, otherReserves: 0 },
-    transfers: { label: "Transfer to reserves", shareCapital: 0, retainedEarnings: -30_000, revaluationReserve: 0, otherReserves: 30_000 },
-  },
-};
+export default function ChangesInEquityPage() {
+  const today = new Date();
+  const [from, setFrom] = useState(startOfYear(today));
+  const [to, setTo] = useState(localDateValue(today));
+  const [compare, setCompare] = useState(true);
+  const [report, setReport] = useState<EquityReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-const currency = (n: number) =>
-  new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  const load = useCallback(async () => {
+    if (!from || !to || from > to) {
+      setError("Choose a valid reporting period.");
+      setReport(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const params: Record<string, string> = { from, to };
+      if (compare) {
+        params.compareFrom = priorYearDate(from);
+        params.compareTo = priorYearDate(to);
+      }
+      const response = await api.get("/reports/financial/changes-in-equity", { params });
+      if (!response.data?.data?.rows || !response.data?.data?.totals) {
+        throw new Error("The report service returned an invalid response.");
+      }
+      setReport(response.data.data);
+    } catch (requestError: any) {
+      setReport(null);
+      const message = requestError?.response?.data?.message || requestError?.message || "Could not load Changes in Equity.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [from, to, compare]);
 
-function sumRow(row: EquityRow) {
-  return row.shareCapital + row.retainedEarnings + row.revaluationReserve + row.otherReserves;
-}
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-export default function StatementOfChangesInEquityPage() {
-  const years = Object.keys(DATA).sort((a, b) => b.localeCompare(a));
-  const [year, setYear] = useState(years[0]);
-  const [compareYear, setCompareYear] = useState<string>("none");
-
-  const statement = DATA[year];
-  const compare = compareYear !== "none" ? DATA[compareYear] : null;
-
-  const closing = useMemo(() => {
-    const rows = Object.values(statement);
-    return rows.reduce(
-      (acc, r) => ({
-        shareCapital: acc.shareCapital + r.shareCapital,
-        retainedEarnings: acc.retainedEarnings + r.retainedEarnings,
-        revaluationReserve: acc.revaluationReserve + r.revaluationReserve,
-        otherReserves: acc.otherReserves + r.otherReserves,
-      }),
-      { shareCapital: 0, retainedEarnings: 0, revaluationReserve: 0, otherReserves: 0 },
-    );
-  }, [statement]);
+  const reconciles = useMemo(() => {
+    if (!report) return false;
+    return Math.abs(report.totals.opening + report.totals.movement - report.totals.closing) < 0.01;
+  }, [report]);
 
   const exportCsv = () => {
-    const headers = ["Particulars", "Share Capital", "Retained Earnings", "Revaluation Reserve", "Other Reserves", "Total"];
-    const rows = [headers];
-    Object.values(statement).forEach((r) => {
-      rows.push([
-        r.label, r.shareCapital.toFixed(2), r.retainedEarnings.toFixed(2),
-        r.revaluationReserve.toFixed(2), r.otherReserves.toFixed(2), sumRow(r).toFixed(2),
-      ]);
-    });
-    rows.push([
-      "Closing Balance", closing.shareCapital.toFixed(2), closing.retainedEarnings.toFixed(2),
-      closing.revaluationReserve.toFixed(2), closing.otherReserves.toFixed(2),
-      (closing.shareCapital + closing.retainedEarnings + closing.revaluationReserve + closing.otherReserves).toFixed(2),
-    ]);
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `statement_of_changes_in_equity_${year}.csv`;
-    a.click();
+    if (!report) return;
+    const rows: (string | number)[][] = [[
+      "Equity line", "Account", "Opening", "Movement", "Closing",
+      ...(compare ? ["Comparative opening", "Comparative movement", "Comparative closing"] : []),
+    ]];
+    for (const section of report.rows) {
+      for (const account of section.accounts) {
+        rows.push([
+          section.label, `${account.code} ${account.name}`.trim(),
+          account.opening, account.movement, account.closing,
+          ...(compare ? [
+            account.comparativeOpening || 0,
+            account.comparativeMovement || 0,
+            account.comparativeClosing || 0,
+          ] : []),
+        ]);
+      }
+    }
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `changes-in-equity_${from}_to_${to}.csv`;
+    anchor.click();
     URL.revokeObjectURL(url);
   };
 
-  const totalClosing =
-    closing.shareCapital + closing.retainedEarnings + closing.revaluationReserve + closing.otherReserves;
-
   return (
     <div className="min-h-screen bg-slate-50">
-      <div className="mx-auto w-full max-w-7xl p-3 md:p-4">
-        {/* Hero */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3aa838]/10">
-              <TrendingUp className="h-4 w-4 text-[#3aa838]" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold leading-tight">
-                Statement of Changes in Equity
-              </h1>
-              <p className="truncate text-[11px] text-muted-foreground">
-                Year ended 31 December {year}
-              </p>
+      <div className="mx-auto max-w-7xl space-y-3 p-3 md:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg bg-[#3aa838]/10 p-2 text-[#2f8a2f]"><TrendingUp className="h-5 w-5" /></div>
+            <div>
+              <h1 className="text-lg font-semibold">Statement of Changes in Equity</h1>
+              <p className="text-xs text-muted-foreground">Opening balance + approved voucher movements = closing balance</p>
             </div>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={exportCsv}>
-              <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
-            </Button>
-            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => window.print()}>
-              <Printer className="mr-1.5 h-3.5 w-3.5" /> Print
-            </Button>
+            <Button asChild size="sm" variant="outline"><Link href="/accounts/reports/financial/report-mapping"><Settings2 className="mr-1.5 h-4 w-4" />Mapping</Link></Button>
+            <Button size="sm" variant="outline" onClick={exportCsv} disabled={!report}><Download className="mr-1.5 h-4 w-4" />CSV</Button>
+            <Button size="sm" variant="outline" onClick={() => window.print()}><Printer className="mr-1.5 h-4 w-4" />Print</Button>
+            <Button size="icon" variant="outline" onClick={load} disabled={loading} aria-label="Refresh report"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
           </div>
         </div>
 
-        {/* Controls */}
-        <Card className="mb-3 border-slate-200 shadow-sm">
-          <CardContent className="flex flex-wrap gap-3 p-3">
-            <div className="space-y-1">
-              <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Year</div>
-              <Select value={year} onValueChange={setYear}>
-                <SelectTrigger className="h-8 w-32 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {years.map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Compare with</div>
-              <Select value={compareYear} onValueChange={setCompareYear}>
-                <SelectTrigger className="h-8 w-32 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {years.map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+        <Card>
+          <CardContent className="flex flex-wrap items-end gap-3 p-3">
+            <label className="space-y-1 text-xs"><span className="block text-muted-foreground">From</span><Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+            <label className="space-y-1 text-xs"><span className="block text-muted-foreground">To</span><Input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+            <label className="flex h-10 items-center gap-2 rounded-md border bg-white px-3 text-sm">
+              <input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} />
+              Compare prior-year period
+            </label>
+            <span className="ml-auto text-xs text-muted-foreground">{from} — {to}</span>
           </CardContent>
         </Card>
 
-        {/* Report */}
-        <Card className="overflow-hidden border-slate-200 shadow-sm">
+        {report?.unmapped?.length ? (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{report.unmapped.length} equity account(s) with balances are unmapped. Statement totals are incomplete. <Link className="font-semibold underline" href="/accounts/reports/financial/report-mapping">Review mappings</Link></span>
+          </div>
+        ) : null}
+        {report && !reconciles && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            Equity movement does not reconcile to closing balances. Review the selected date range and account mappings.
+          </div>
+        )}
+
+        <Card className="overflow-hidden">
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-50">
-                  <tr>
-                    {["Particulars", "Share capital", "Retained earnings", "Revaluation", "Other reserves", "Total equity"].map((h) => (
-                      <th
-                        key={h}
-                        className={`px-2 py-2.5 text-[10px] font-medium uppercase tracking-wide text-slate-600 ${h === "Particulars" ? "text-left" : "text-right"}`}
-                      >
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.values(statement).map((row) => (
-                    <tr key={row.label} className="border-b border-slate-100 hover:bg-slate-50/60">
-                      <td className="px-2 py-1.5 text-xs font-medium text-slate-800">{row.label}</td>
-                      <td className="px-2 py-1.5 text-right text-xs tabular-nums text-slate-700">{currency(row.shareCapital)}</td>
-                      <td className="px-2 py-1.5 text-right text-xs tabular-nums text-slate-700">{currency(row.retainedEarnings)}</td>
-                      <td className="px-2 py-1.5 text-right text-xs tabular-nums text-slate-700">{currency(row.revaluationReserve)}</td>
-                      <td className="px-2 py-1.5 text-right text-xs tabular-nums text-slate-700">{currency(row.otherReserves)}</td>
-                      <td className="px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-slate-900">{currency(sumRow(row))}</td>
+            {loading ? (
+              <div className="p-12 text-center text-sm text-muted-foreground">Calculating from approved voucher lines…</div>
+            ) : error ? (
+              <div className="p-12 text-center text-sm text-rose-700">{error}</div>
+            ) : !report ? (
+              <div className="p-12 text-center text-sm text-muted-foreground">No report data for this period.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+                    <tr>
+                      <th className="px-3 py-3 text-left">Equity line / account</th>
+                      <th className="px-3 py-3 text-right">Opening</th>
+                      <th className="px-3 py-3 text-right">Movement</th>
+                      <th className="px-3 py-3 text-right">Closing</th>
+                      {compare && <th className="px-3 py-3 text-right">Prior opening</th>}
+                      {compare && <th className="px-3 py-3 text-right">Prior movement</th>}
+                      {compare && <th className="px-3 py-3 text-right">Prior closing</th>}
                     </tr>
-                  ))}
-                  <tr className="border-t-2 border-slate-900 bg-[#3aa838]/15">
-                    <td className="px-2 py-2 text-xs font-bold text-[#2f8a2f]">Closing balance</td>
-                    <td className="px-2 py-2 text-right text-xs font-bold tabular-nums text-[#2f8a2f]">{currency(closing.shareCapital)}</td>
-                    <td className="px-2 py-2 text-right text-xs font-bold tabular-nums text-[#2f8a2f]">{currency(closing.retainedEarnings)}</td>
-                    <td className="px-2 py-2 text-right text-xs font-bold tabular-nums text-[#2f8a2f]">{currency(closing.revaluationReserve)}</td>
-                    <td className="px-2 py-2 text-right text-xs font-bold tabular-nums text-[#2f8a2f]">{currency(closing.otherReserves)}</td>
-                    <td className="px-2 py-2 text-right text-xs font-bold tabular-nums text-[#2f8a2f]">{currency(totalClosing)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {report.rows.map((section) => (
+                      <Fragment key={section.section}>
+                        <tr key={`${section.section}-total`} className="border-t bg-slate-100 font-semibold">
+                          <td className="px-3 py-2">{section.label}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(section.opening)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(section.movement)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(section.closing)}</td>
+                          {compare && <td className="px-3 py-2 text-right tabular-nums">{money(section.comparativeOpening || 0)}</td>}
+                          {compare && <td className="px-3 py-2 text-right tabular-nums">{money(section.comparativeMovement || 0)}</td>}
+                          {compare && <td className="px-3 py-2 text-right tabular-nums">{money(section.comparativeClosing || 0)}</td>}
+                        </tr>
+                        {section.accounts.map((account) => (
+                          <tr key={`${section.section}-${account.accountId}`} className="border-t border-slate-100">
+                            <td className="px-3 py-2 pl-7 text-slate-700">
+                              {account.code} · {account.name}
+                              {(report.notes?.[account.lineCode] || []).map((note) => (
+                                <span key={note.noteNo} className="ml-1.5 whitespace-nowrap text-[10px] font-medium text-emerald-700">({note.noteNo})</span>
+                              ))}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums">{money(account.opening)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{money(account.movement)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{money(account.closing)}</td>
+                            {compare && <td className="px-3 py-2 text-right tabular-nums">{money(account.comparativeOpening || 0)}</td>}
+                            {compare && <td className="px-3 py-2 text-right tabular-nums">{money(account.comparativeMovement || 0)}</td>}
+                            {compare && <td className="px-3 py-2 text-right tabular-nums">{money(account.comparativeClosing || 0)}</td>}
+                          </tr>
+                        ))}
+                      </Fragment>
+                    ))}
+                    <tr className="border-t-2 border-slate-900 bg-emerald-50 font-bold">
+                      <td className="px-3 py-3">Total equity</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{money(report.totals.opening)}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{money(report.totals.movement)}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{money(report.totals.closing)}</td>
+                      {compare && <td className="px-3 py-3 text-right tabular-nums">{money(report.totals.comparativeOpening || 0)}</td>}
+                      {compare && <td className="px-3 py-3 text-right tabular-nums">{money(report.totals.comparativeMovement || 0)}</td>}
+                      {compare && <td className="px-3 py-3 text-right tabular-nums">{money(report.totals.comparativeClosing || 0)}</td>}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

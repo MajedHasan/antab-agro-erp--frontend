@@ -87,6 +87,17 @@ const formatTaka = (n = 0) =>
     maximumFractionDigits: 2,
   }).format(n);
 
+const endOfDayIso = (date: Date) =>
+  new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    23,
+    59,
+    59,
+    999,
+  ).toISOString();
+
 function sortTree(nodes: AccountNode[]): AccountNode[] {
   return [...nodes]
     .sort((a, b) => {
@@ -227,8 +238,8 @@ export default function TrialBalancePage() {
     setLoading(true);
     try {
       const params: any = {};
-      if (dateRange?.from) params.from = dateRange.from.toISOString();
-      if (dateRange?.to) params.to = dateRange.to.toISOString();
+      if (dateRange?.from) params.from = format(dateRange.from, "yyyy-MM-dd");
+      if (dateRange?.to) params.to = endOfDayIso(dateRange.to);
       const res = await api.get("/accounts/tree", { params });
       const raw = (res?.data?.data ?? []) as AccountNode[];
       setTree(sortTree(raw));

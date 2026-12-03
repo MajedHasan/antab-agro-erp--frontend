@@ -188,6 +188,17 @@ const formatTaka = (n = 0) =>
     maximumFractionDigits: 2,
   }).format(n);
 
+const endOfDayIso = (date: Date) =>
+  new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    23,
+    59,
+    59,
+    999,
+  ).toISOString();
+
 function statusBadge(status: string) {
   if (status === "Approved")
     return (
@@ -651,8 +662,8 @@ export default function LedgerPage() {
     setTreeLoading(true);
     try {
       const params: any = {};
-      if (dateRange?.from) params.from = dateRange.from.toISOString();
-      if (dateRange?.to) params.to = dateRange.to.toISOString();
+      if (dateRange?.from) params.from = format(dateRange.from, "yyyy-MM-dd");
+      if (dateRange?.to) params.to = endOfDayIso(dateRange.to);
       const res = await api.get("/accounts/tree", { params });
       const data = (res?.data?.data ?? []) as AccountNode[];
 
@@ -714,8 +725,8 @@ export default function LedgerPage() {
         q: txSearch || undefined,
         type: txTypeFilter !== "all" ? txTypeFilter : undefined,
         status: txStatusFilter !== "all" ? txStatusFilter : undefined,
-        from: dateRange?.from?.toISOString(),
-        to: dateRange?.to?.toISOString(),
+        from: dateRange?.from ? format(dateRange.from, "yyyy-MM-dd") : undefined,
+        to: dateRange?.to ? endOfDayIso(dateRange.to) : undefined,
       };
       const res = await api.get(`/ledger/${selectedAccountId}/transactions`, {
         params,
@@ -749,8 +760,8 @@ export default function LedgerPage() {
     if (!selectedAccountId) return;
     try {
       const params: any = {};
-      if (dateRange?.from) params.from = dateRange.from.toISOString();
-      if (dateRange?.to) params.to = dateRange.to.toISOString();
+      if (dateRange?.from) params.from = format(dateRange.from, "yyyy-MM-dd");
+      if (dateRange?.to) params.to = endOfDayIso(dateRange.to);
       const res = await api.get(`/ledger/${selectedAccountId}/summary`, {
         params,
       });
