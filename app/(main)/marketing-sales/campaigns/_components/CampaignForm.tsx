@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
@@ -9,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import MultiSelect from "@/components/common/MultiSelect";
 import {
   Select,
   SelectContent,
@@ -50,8 +50,10 @@ import {
   Trash2,
   Copy,
   Eye,
+  Search,
   Filter,
   Layers,
+  Settings,
 } from "lucide-react";
 
 type CampaignChannel = "sms" | "voice" | "whatsapp" | "email";
@@ -138,6 +140,29 @@ interface CampaignApiRecord {
   stats?: { totalTargets?: number };
 }
 
+interface ICampaignSenderSettings {
+  sms: { providerName: string; senderId: string; senderName: string };
+  whatsapp: { providerName: string; phoneNumber: string; businessName: string };
+  email: { providerName: string; fromName: string; fromEmail: string; replyTo: string };
+  voice: { providerName: string; callerId: string; displayName: string };
+  timezone: string;
+  quietHours: { enabled: boolean; start: string; end: string };
+  optOutMessage: string;
+}
+
+function getSenderIdentity(channel: CampaignChannel, settings: ICampaignSenderSettings) {
+  switch (channel) {
+    case "sms":
+      return settings.sms.senderId || settings.sms.senderName;
+    case "whatsapp":
+      return settings.whatsapp.businessName || settings.whatsapp.phoneNumber;
+    case "email":
+      return settings.email.fromName || settings.email.fromEmail;
+    case "voice":
+      return settings.voice.displayName || settings.voice.callerId;
+  }
+}
+
 const emptyForm: FormData = {
   name: "",
   description: "",
@@ -195,8 +220,85 @@ const TRIGGER_TYPES = [
   { value: "RECURRING", label: "Recurring", desc: "Configure a repeat schedule", icon: RotateCcw },
 ];
 
+const FORM_STEPS = [
+  { value: "basic", label: "Campaign", helper: "Name and goal" },
+  { value: "audience", label: "Audience", helper: "Who to reach" },
+  { value: "channels", label: "Messages", helper: "Channels and content" },
+  { value: "schedule", label: "Timing", helper: "When to track" },
+  { value: "review", label: "Review", helper: "Check everything" },
+];
+
 function generateId() {
   return Math.random().toString(36).substring(2, 15);
+}
+
+function CampaignMultiSelect({
+  options,
+  selected,
+  onChange,
+  placeholder,
+}: {
+  options: { label: string; value: string }[];
+  selected: string[];
+  onChange: (values: string[]) => void;
+  placeholder: string;
+}) {
+  const [query, setQuery] = useState("");
+  const selectedOptions = options.filter((option) => selected.includes(option.value));
+  const visibleOptions = options.filter((option) =>
+    option.label.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const toggle = (value: string) => onChange(
+    selected.includes(value)
+      ? selected.filter((item) => item !== value)
+      : [...selected, value],
+  );
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex items-center gap-2 border-b bg-slate-50/80 px-3 py-2">
+        <Search className="h-4 w-4 shrink-0 text-slate-400" />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+        />
+        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+          {selected.length} selected
+        </span>
+      </div>
+      {selectedOptions.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-b px-3 py-2">
+          {selectedOptions.map((option) => (
+            <button key={option.value} type="button" onClick={() => toggle(option.value)}
+              className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+              aria-label={`Remove ${option.label}`}>
+              <span className="truncate">{option.label}</span><X className="h-3 w-3 shrink-0" />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="grid max-h-40 gap-1 overflow-y-auto p-2 sm:grid-cols-2">
+        {visibleOptions.length ? visibleOptions.map((option) => {
+          const isSelected = selected.includes(option.value);
+          return (
+            <button key={option.value} type="button" aria-pressed={isSelected} onClick={() => toggle(option.value)}
+              className={`flex min-h-9 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${isSelected ? "bg-emerald-600 font-medium text-white shadow-sm" : "text-slate-700 hover:bg-emerald-50 hover:text-emerald-900"}`}>
+              <span className="truncate">{option.label}</span>
+              {isSelected && <CheckCircle className="h-4 w-4 shrink-0" />}
+            </button>
+          );
+        }) : (
+          <p className="col-span-full px-2 py-4 text-center text-xs text-muted-foreground">
+            {options.length ? "No matching options" : "No options available"}
+          </p>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function CampaignForm({ campaignId }: { campaignId?: string }) {
@@ -206,17 +308,21 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
   const [calculatingReach, setCalculatingReach] = useState(false);
+  const [reachError, setReachError] = useState("");
   const [activeTab, setActiveTab] = useState("basic");
   const [activeChannelTab, setActiveChannelTab] = useState<CampaignChannel>("sms");
   const [previewReach, setPreviewReach] = useState<{ segmentId: string; count: number } | null>(null);
+  const [campaignSettings, setCampaignSettings] = useState<ICampaignSenderSettings | null>(null);
 
   const [crops, setCrops] = useState<MarketingItem[]>([]);
   const [pestTypes, setPestTypes] = useState<MarketingItem[]>([]);
   const [solutions, setSolutions] = useState<MarketingItem[]>([]);
   const [doses, setDoses] = useState<MarketingItem[]>([]);
+  const reachRequestId = useRef(0);
 
   useEffect(() => {
     void loadMarketingData();
+    void loadCampaignSettings();
     if (campaignId) void loadCampaign(campaignId);
   }, [campaignId]);
 
@@ -243,6 +349,16 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
     } catch (err) {
       console.error("Failed to load marketing data:", err);
       toast.error("Failed to load configuration data");
+    }
+  };
+
+  const loadCampaignSettings = async () => {
+    try {
+      const response = await api.get("/campaigns/settings");
+      setCampaignSettings(response.data.data);
+    } catch (error) {
+      console.error("Could not load campaign sender settings:", error);
+      toast.error("Could not load campaign sender settings");
     }
   };
 
@@ -313,19 +429,27 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
   };
 
   const calculateReach = async () => {
+    const requestId = ++reachRequestId.current;
     try {
       setCalculatingReach(true);
+      setReachError("");
       const res = await api.post("/campaigns/reach", {
         targetType: form.targetType,
         audienceSegments: form.targetType === "PRESCRIPTION_FARMERS"
           ? form.audienceSegments.map(({ operator, filters }) => ({ operator, filters }))
           : [],
       });
-      setEstimatedReach(res.data.data.estimatedReach);
+      if (requestId === reachRequestId.current) {
+        setEstimatedReach(res.data.data.estimatedReach);
+      }
     } catch (err) {
       console.error("Failed to calculate reach:", err);
+      if (requestId === reachRequestId.current) {
+        setEstimatedReach(0);
+        setReachError("Audience estimate is unavailable. Check your connection and try again.");
+      }
     } finally {
-      setCalculatingReach(false);
+      if (requestId === reachRequestId.current) setCalculatingReach(false);
     }
   };
 
@@ -605,6 +729,47 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
     }
   };
 
+  const stepIndex = FORM_STEPS.findIndex((step) => step.value === activeTab);
+  const goToNextStep = () => {
+    if (activeTab === "basic" && !form.name.trim()) {
+      toast.error("Add a campaign name to continue");
+      return;
+    }
+    if (activeTab === "audience") {
+      if (form.targetType === "CUSTOM_LIST") {
+        toast.error("Custom farmer selection is not available yet");
+        return;
+      }
+      if (form.targetType === "PRESCRIPTION_FARMERS" && !form.audienceSegments.length) {
+        toast.error("Add at least one audience segment");
+        return;
+      }
+    }
+    if (activeTab === "channels") {
+      const enabled = Object.entries(form.channels).filter(([, channel]) => channel.enabled);
+      if (!enabled.length) {
+        toast.error("Enable at least one channel");
+        return;
+      }
+      const missingSequence = enabled.find(([, channel]) => !channel.sequences.length);
+      if (missingSequence) {
+        toast.error(`Add a message sequence for ${missingSequence[0].toUpperCase()}`);
+        return;
+      }
+    }
+    if (activeTab === "schedule") {
+      if (form.triggerType === "SCHEDULED" && !form.scheduledAt) {
+        toast.error("Choose a planned start date and time");
+        return;
+      }
+      if (form.triggerType === "RECURRING" && !form.recurringPattern.endDate) {
+        toast.error("Choose an end date for the repeat schedule");
+        return;
+      }
+    }
+    setActiveTab(FORM_STEPS[Math.min(stepIndex + 1, FORM_STEPS.length - 1)].value);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -617,7 +782,7 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 p-6">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-emerald-50/40 p-4 pb-28 sm:p-6 sm:pb-28">
       <div className="mx-auto max-w-7xl space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -632,44 +797,33 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
               {campaignId ? "Edit Campaign" : "Create Campaign"}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Configure your audience, channels, and schedule. Campaigns are not sent until delivery providers are connected.
+              A guided setup to define who you want to reach, what to say, and how to track the campaign.
             </p>
           </div>
-          <Button variant="outline" onClick={() => router.back()} className="gap-2">
-            <X className="h-4 w-4" />
-            Cancel
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" className="gap-2">
+              <Link href="/marketing-sales/campaigns/settings"><Settings className="h-4 w-4" />Sender settings</Link>
+            </Button>
+            <Button variant="ghost" onClick={() => router.back()} className="gap-2">
+              <X className="h-4 w-4" />
+              Cancel
+            </Button>
+          </div>
         </div>
 
         <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
           <p>
-            <strong>Configuration and tracking only:</strong> no messages are sent and scheduled times do not start campaigns automatically. An operator must start tracking manually until delivery and scheduling integrations are added.
+            <strong>Tracking mode:</strong> this campaign records activity only. Messages are not sent, and schedules do not launch automatically until a delivery provider is connected.
           </p>
         </div>
 
-        <div className="hidden md:flex items-center gap-2">
-          {["basic", "audience", "channels", "schedule", "review"].map((step, index) => (
-            <div key={step} className="flex items-center gap-2">
-              <div
-                className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-medium transition-all ${
-                  ["basic", "audience", "channels", "schedule", "review"].indexOf(activeTab) >= index
-                    ? "bg-emerald-600 text-white"
-                    : "bg-slate-200 text-slate-400 dark:bg-slate-700"
-                }`}
-              >
-                {index + 1}
-              </div>
-              {index < 4 && <ChevronRight className="h-4 w-4 text-slate-300" />}
-            </div>
-          ))}
-        </div>
-
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="hidden md:grid grid-cols-5">
-            {["basic", "audience", "channels", "schedule", "review"].map((tab) => (
-              <TabsTrigger key={tab} value={tab} className="text-xs py-2">
-                {tab.charAt(0).toUpperCase() + tab.slice(1)}
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border bg-white p-2 shadow-sm sm:grid-cols-5">
+            {FORM_STEPS.map((step, index) => (
+              <TabsTrigger key={step.value} value={step.value} className="h-auto min-h-14 flex-col items-start justify-center gap-0.5 rounded-lg px-3 py-2 text-left data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-md">
+                <span className="text-sm font-semibold">{index + 1}. {step.label}</span>
+                <span className="text-[11px] font-normal opacity-75">{step.helper}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -781,6 +935,7 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                     {calculatingReach ? "Calculating..." : estimatedReach.toLocaleString()}
                   </p>
                 </div>
+                {reachError && <p role="alert" className="text-sm text-red-600">{reachError}</p>}
 
                 {form.targetType === "PRESCRIPTION_FARMERS" && (
                   <div className="space-y-5">
@@ -842,37 +997,41 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                               <div className="space-y-2">
                                 <Label>Crops</Label>
-                                <MultiSelect
+                                <CampaignMultiSelect
                                   options={crops.map((crop) => ({ value: crop._id, label: crop.name }))}
                                   selected={segment.filters.cropIds}
                                   onChange={(values) => handleSegmentChange(segment.id, "cropIds", values)}
+                                  placeholder="Find or choose crops"
                                 />
                               </div>
 
                               <div className="space-y-2">
                                 <Label>Pest Types</Label>
-                                <MultiSelect
+                                <CampaignMultiSelect
                                   options={pestTypes.map((pest) => ({ value: pest._id, label: pest.name }))}
                                   selected={segment.filters.pestTypeIds}
                                   onChange={(values) => handleSegmentChange(segment.id, "pestTypeIds", values)}
+                                  placeholder="Find or choose pest types"
                                 />
                               </div>
 
                               <div className="space-y-2">
                                 <Label>Solutions</Label>
-                                <MultiSelect
+                                <CampaignMultiSelect
                                   options={solutions.map((solution) => ({ value: solution._id, label: solution.name }))}
                                   selected={segment.filters.solutionIds}
                                   onChange={(values) => handleSegmentChange(segment.id, "solutionIds", values)}
+                                  placeholder="Find or choose solutions"
                                 />
                               </div>
 
                               <div className="space-y-2">
                                 <Label>Doses</Label>
-                                <MultiSelect
+                                <CampaignMultiSelect
                                   options={doses.map((dose) => ({ value: dose._id, label: dose.name }))}
                                   selected={segment.filters.doseIds}
                                   onChange={(values) => handleSegmentChange(segment.id, "doseIds", values)}
+                                  placeholder="Find or choose doses"
                                 />
                               </div>
                             </div>
@@ -884,7 +1043,6 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                                   type="date"
                                   value={segment.filters.dateFrom}
                                   onChange={(e) => handleSegmentChange(segment.id, "dateFrom", e.target.value)}
-                                  min={today}
                                 />
                               </div>
                               <div className="space-y-2">
@@ -893,12 +1051,12 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                                   type="date"
                                   value={segment.filters.dateTo}
                                   onChange={(e) => handleSegmentChange(segment.id, "dateTo", e.target.value)}
-                                  min={segment.filters.dateFrom || today}
+                                  min={segment.filters.dateFrom || undefined}
                                 />
                               </div>
                               <div className="space-y-2">
                                 <Label>SMS Status</Label>
-                                <MultiSelect
+                                <CampaignMultiSelect
                                   options={[
                                     { value: "pending", label: "Pending" },
                                     { value: "sent", label: "Sent" },
@@ -906,6 +1064,7 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                                   ]}
                                   selected={segment.filters.smsStatus}
                                   onChange={(values) => handleSegmentChange(segment.id, "smsStatus", values)}
+                                  placeholder="Choose SMS statuses"
                                 />
                               </div>
                             </div>
@@ -931,11 +1090,34 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Send className="h-5 w-5 text-emerald-600" />
-                  Channels & Message Sequences
+                    Channels & Message Sequences
                 </CardTitle>
                 <CardDescription>
-                  Configure channels and create message sequences for each. Each sequence is a step in your campaign flow.
+                    Choose where to communicate and prepare each message. Delivery is not active yet.
                 </CardDescription>
+                  {campaignSettings && (
+                    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="font-semibold text-emerald-950">Your sender identities</p>
+                          <p className="text-sm text-emerald-800">These saved defaults will be copied into this campaign.</p>
+                        </div>
+                        <Button asChild size="sm" variant="outline" className="border-emerald-300 bg-white">
+                          <Link href="/marketing-sales/campaigns/settings">Edit sender settings</Link>
+                        </Button>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {Object.entries(form.channels).filter(([, channel]) => channel.enabled).map(([key]) => {
+                          const channel = key as CampaignChannel;
+                          return (
+                            <span key={key} className="rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs text-emerald-900">
+                              {CHANNEL_CONFIG[channel].label}: {getSenderIdentity(channel, campaignSettings) || "Not set"}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
               </CardHeader>
               <CardContent className="space-y-6">
                 <Tabs value={activeChannelTab} onValueChange={(value) => setActiveChannelTab(value as CampaignChannel)} className="w-full">
@@ -1519,10 +1701,11 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                       </div>
                       <div className="space-y-2">
                         <Label>Days of Week (for Weekly)</Label>
-                        <MultiSelect
+                        <CampaignMultiSelect
                           options={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((label, value) => ({ label, value: String(value) }))}
                           selected={form.recurringPattern.daysOfWeek.map(String)}
                           onChange={(values) => handleNestedChange("daysOfWeek", values.map(Number))}
+                          placeholder="Choose days"
                         />
                       </div>
                       <div className="space-y-2">
@@ -1553,7 +1736,6 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                       type="date"
                       value={form.endDate}
                       onChange={(e) => handleChange("endDate", e.target.value)}
-                      min={form.scheduledAt ? form.scheduledAt.slice(0, 10) : today}
                     />
                     <p className="text-sm text-muted-foreground">Set a final date for this campaign configuration.</p>
                   </div>
@@ -1589,6 +1771,12 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                     <Label>Target Type</Label>
                     <p className="font-medium text-slate-900">
                       {TARGET_TYPES.find(t => t.value === form.targetType)?.label || form.targetType}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Estimated audience</Label>
+                    <p className="font-semibold text-emerald-700">
+                      {calculatingReach ? "Calculating..." : `${estimatedReach.toLocaleString()} farmers`}
                     </p>
                   </div>
                   <div className="space-y-2">
@@ -1632,53 +1820,44 @@ export default function CampaignForm({ campaignId }: { campaignId?: string }) {
                       <h4 className="font-medium text-emerald-800">Ready to Submit?</h4>
                       <p className="mt-1 text-sm text-emerald-700">
                         {campaignId ? "Save your campaign configuration changes." : `This campaign will be saved as ${form.triggerType === "SCHEDULED" ? "scheduled" : "a draft"}.`}
+                        {" "}Delivery remains off; messages won't be sent.
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-3 pt-4 border-t">
-                  <Button variant="outline" onClick={() => setActiveTab("schedule")} className="gap-2">
-                    <ChevronLeft className="h-4 w-4" />
-                    Back
-                  </Button>
-                  <Button onClick={submitForm} disabled={submitting} className="gap-2 bg-emerald-600 hover:bg-emerald-700">
-                    {submitting ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        {campaignId ? "Saving..." : "Creating..."}
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle className="h-4 w-4" />
-                        {campaignId ? "Save Changes" : "Create Campaign"}
-                      </>
-                    )}
-                  </Button>
-                </div>
               </CardContent>
             </Card>
           </TabsContent>
         </Tabs>
 
-        <div className="md:hidden fixed bottom-0 left-0 right-0 border-t bg-white/95 backdrop-blur-sm p-4 shadow-lg">
-          <div className="mx-auto max-w-7xl flex justify-end gap-3">
-            <Button variant="outline" onClick={() => router.back()}>
-              Cancel
-            </Button>
-            <Button onClick={submitForm} disabled={submitting} className="gap-2">
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {campaignId ? "Saving..." : "Creating..."}
-                </>
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 p-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:p-4">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+            <div className="hidden text-sm text-muted-foreground sm:block">
+              Step {stepIndex + 1} of {FORM_STEPS.length} · {FORM_STEPS[stepIndex]?.helper}
+            </div>
+            <div className="ml-auto flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={stepIndex <= 0}
+                onClick={() => setActiveTab(FORM_STEPS[Math.max(stepIndex - 1, 0)].value)}
+              >
+                <ChevronLeft className="mr-1 h-4 w-4" />
+                Back
+              </Button>
+              {activeTab === "review" ? (
+                <Button onClick={submitForm} disabled={submitting} className="min-w-36 gap-2 bg-emerald-600 hover:bg-emerald-700">
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+                  {submitting ? (campaignId ? "Saving..." : "Creating...") : (campaignId ? "Save changes" : "Create campaign")}
+                </Button>
               ) : (
-                <>
-                  <CheckCircle className="h-4 w-4" />
-                  {campaignId ? "Save Changes" : "Create Campaign"}
-                </>
+                <Button onClick={goToNextStep} className="min-w-28 gap-2 bg-emerald-600 hover:bg-emerald-700">
+                  Continue
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
               )}
-            </Button>
+            </div>
           </div>
         </div>
       </div>

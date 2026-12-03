@@ -9,6 +9,10 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Card,
   CardContent,
@@ -32,6 +36,7 @@ import {
   Target,
   Users,
   XCircle,
+  Settings,
 } from "lucide-react";
 
 type ChannelStats = {
@@ -49,6 +54,7 @@ type ChannelStats = {
   openRate?: number;
   clickRate?: number;
   answerRate?: number;
+  activity?: Record<string, number>;
 };
 
 type CampaignChannel = {
@@ -94,6 +100,15 @@ interface Campaign {
   triggerType: string;
   scheduledAt?: string;
   endDate?: string;
+  senderSettings?: {
+    sms?: { providerName?: string; senderId?: string; senderName?: string };
+    whatsapp?: { providerName?: string; phoneNumber?: string; businessName?: string };
+    email?: { providerName?: string; fromName?: string; fromEmail?: string; replyTo?: string };
+    voice?: { providerName?: string; callerId?: string; displayName?: string };
+    timezone?: string;
+    quietHours?: { enabled: boolean; start: string; end: string };
+    optOutMessage?: string;
+  };
   recurringPattern?: {
     frequency: string;
     interval: number;
@@ -115,6 +130,12 @@ interface CampaignReport {
   campaign: Campaign;
   summary: {
     totalTargets: number;
+    totalActivities: number;
+    interested: number;
+    notInterested: number;
+    neutral: number;
+    replies: number;
+    autoReplies: number;
   };
   channels: {
     sms: ChannelStats;
@@ -122,6 +143,17 @@ interface CampaignReport {
     whatsapp: ChannelStats;
     email: ChannelStats;
   };
+  recentActivity: CampaignActivity[];
+}
+
+interface CampaignActivity {
+  _id: string;
+  farmerName: string;
+  farmerMobile: string;
+  channel: "SMS" | "VOICE" | "WHATSAPP" | "EMAIL";
+  eventType: string;
+  details?: string;
+  occurredAt: string;
 }
 
 const CHANNELS = [
@@ -129,6 +161,24 @@ const CHANNELS = [
   { key: "whatsapp", label: "WhatsApp", Icon: MessageSquare, primary: "sent", secondary: "delivered" },
   { key: "email", label: "Email", Icon: Mail, primary: "sent", secondary: "opened" },
   { key: "voice", label: "Voice", Icon: Phone, primary: "initiated", secondary: "answered" },
+] as const;
+
+const ACTIVITY_TYPES = [
+  "MESSAGE_SENT",
+  "DELIVERED",
+  "FAILED",
+  "OPENED",
+  "CLICKED",
+  "REPLIED",
+  "AUTO_REPLY",
+  "INTERESTED",
+  "NOT_INTERESTED",
+  "NEUTRAL",
+  "ANSWERED",
+  "CALL_COMPLETED",
+  "UNSUBSCRIBED",
+  "BOUNCED",
+  "CUSTOM",
 ] as const;
 
 const STATUS_LABELS: Record<Campaign["status"], string> = {
@@ -152,6 +202,31 @@ function formatNumber(value?: number) {
   return (value || 0).toLocaleString();
 }
 
+function getSenderSummary(campaign: Campaign, channel: CampaignActivity["channel"]) {
+  switch (channel) {
+    case "SMS":
+      return {
+        identity: campaign.senderSettings?.sms?.senderId || campaign.senderSettings?.sms?.senderName,
+        provider: campaign.senderSettings?.sms?.providerName,
+      };
+    case "WHATSAPP":
+      return {
+        identity: campaign.senderSettings?.whatsapp?.businessName || campaign.senderSettings?.whatsapp?.phoneNumber,
+        provider: campaign.senderSettings?.whatsapp?.providerName,
+      };
+    case "EMAIL":
+      return {
+        identity: campaign.senderSettings?.email?.fromName || campaign.senderSettings?.email?.fromEmail,
+        provider: campaign.senderSettings?.email?.providerName,
+      };
+    case "VOICE":
+      return {
+        identity: campaign.senderSettings?.voice?.displayName || campaign.senderSettings?.voice?.callerId,
+        provider: campaign.senderSettings?.voice?.providerName,
+      };
+  }
+}
+
 function StatCard({ label, value, detail }: { label: string; value: string | number; detail: string }) {
   return (
     <Card>
@@ -170,6 +245,14 @@ export default function CampaignViewPage() {
   const [report, setReport] = useState<CampaignReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [activitySaving, setActivitySaving] = useState(false);
+  const [activityForm, setActivityForm] = useState({
+    farmerName: "",
+    farmerMobile: "",
+    channel: "SMS" as CampaignActivity["channel"],
+    eventType: "MESSAGE_SENT",
+    details: "",
+  });
 
   const loadReport = useCallback(async () => {
     try {
@@ -206,6 +289,25 @@ export default function CampaignViewPage() {
       toast.error(error.response?.data?.message || `Failed to ${action} campaign`);
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const saveActivity = async () => {
+    if (!activityForm.farmerMobile.trim()) {
+      toast.error("Enter the farmer's mobile number");
+      return;
+    }
+    try {
+      setActivitySaving(true);
+      await api.post(`/campaigns/${id}/activity`, activityForm);
+      toast.success("Campaign activity recorded");
+      setActivityForm((current) => ({ ...current, details: "" }));
+      await loadReport();
+    } catch (error: any) {
+      console.error("Could not record campaign activity:", error);
+      toast.error(error.response?.data?.message || "Could not record campaign activity");
+    } finally {
+      setActivitySaving(false);
     }
   };
 
@@ -294,9 +396,9 @@ export default function CampaignViewPage() {
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="Estimated audience" value={report.summary.totalTargets} detail="Unique farmers in the selected audience" />
-          <StatCard label="Enabled channels" value={enabledChannels.length} detail="Configured channel types" />
-          <StatCard label="Message sequences" value={sequenceCount} detail="Steps configured for this campaign" />
-          <StatCard label="Tracking status" value={STATUS_LABELS[campaign.status]} detail="Campaign workflow state" />
+          <StatCard label="Activity recorded" value={report.summary.totalActivities} detail="Events logged across all channels" />
+          <StatCard label="Interested" value={report.summary.interested} detail="Farmers marked interested" />
+          <StatCard label="Replies" value={`${report.summary.replies} · ${report.summary.autoReplies} auto`} detail={`${enabledChannels.length} channels · ${sequenceCount} configured steps`} />
         </section>
 
         <section className="grid gap-6 lg:grid-cols-2">
@@ -311,6 +413,7 @@ export default function CampaignViewPage() {
               <div><p className="text-xs text-muted-foreground">Scheduled start</p><p className="mt-1 font-medium">{formatDate(campaign.scheduledAt)}</p></div>
               <div><p className="text-xs text-muted-foreground">Campaign end date</p><p className="mt-1 font-medium">{formatDate(campaign.endDate)}</p></div>
               {campaign.recurringPattern && <div><p className="text-xs text-muted-foreground">Repeat schedule</p><p className="mt-1 font-medium">{campaign.recurringPattern.frequency} · every {campaign.recurringPattern.interval}</p></div>}
+              <div><p className="text-xs text-muted-foreground">Timezone</p><p className="mt-1 font-medium">{campaign.senderSettings?.timezone || "Asia/Dhaka"}</p></div>
               <div><p className="text-xs text-muted-foreground">Created</p><p className="mt-1 flex items-center gap-1 font-medium"><Clock3 className="h-4 w-4 text-slate-400" />{formatDate(campaign.createdAt)}</p></div>
             </CardContent>
           </Card>
@@ -343,10 +446,33 @@ export default function CampaignViewPage() {
           </Card>
         </section>
 
+        <Card>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2"><Settings className="h-5 w-5 text-emerald-600" />Sender snapshot</CardTitle>
+              <CardDescription>Sender details copied from campaign settings when this campaign was created.</CardDescription>
+            </div>
+            <Button asChild variant="outline" size="sm"><Link href="/marketing-sales/campaigns/settings">Campaign settings</Link></Button>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {CHANNELS.filter(({ key }) => campaign.channels?.[key]?.enabled).map(({ key, label }) => {
+              const sender = getSenderSummary(campaign, key.toUpperCase() as CampaignActivity["channel"]);
+              return (
+                <div key={key} className="rounded-lg border bg-slate-50 p-3">
+                  <p className="text-xs font-medium uppercase text-muted-foreground">{label}</p>
+                  <p className="mt-1 font-medium">{sender.identity || "Sender not configured"}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{sender.provider ? `Planned provider: ${sender.provider} (not connected)` : "No provider connected"}</p>
+                </div>
+              );
+            })}
+            {!enabledChannels.length && <p className="text-sm text-muted-foreground">Enable a channel to configure its sender.</p>}
+          </CardContent>
+        </Card>
+
         <section className="space-y-4">
           <div>
             <h2 className="text-xl font-semibold">Channel summary</h2>
-            <p className="text-sm text-muted-foreground">Channel-specific metrics stay separate; counters remain zero until provider data is connected.</p>
+            <p className="text-sm text-muted-foreground">These totals are based on recorded events. Provider integrations can write to the same tracking ledger later.</p>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             {enabledChannels.map(({ key, label, Icon, primary, secondary }) => {
@@ -358,18 +484,77 @@ export default function CampaignViewPage() {
                   </CardHeader>
                   <CardContent className="grid grid-cols-2 gap-3 text-sm">
                     <div><p className="text-muted-foreground">{primary === "initiated" ? "Calls initiated" : "Sent"}</p><p className="text-lg font-semibold">{formatNumber(stats[primary])}</p></div>
-                    <div><p className="text-muted-foreground">{secondary === "answered" ? "Answered" : secondary === "opened" ? "Opened" : "Delivered"}</p><p className="text-lg font-semibold">{formatNumber(stats[secondary])}</p></div>
+                    <div><p className="text-muted-foreground">{secondary === "answered" ? "Answered" : secondary === "opened" ? "Opened" : "Delivered"}</p><p className="text-lg font-semibold">{formatNumber(stats.activity?.[secondary === "answered" ? "ANSWERED" : secondary === "opened" ? "OPENED" : "DELIVERED"] ?? stats[secondary])}</p></div>
                     <div><p className="text-muted-foreground">Failed</p><p>{formatNumber(stats.failed)}</p></div>
                     <div><p className="text-muted-foreground">Pending</p><p>{formatNumber(stats.pending)}</p></div>
-                    {key === "whatsapp" && <div><p className="text-muted-foreground">Read</p><p>{formatNumber(stats.read)}</p></div>}
-                    {key === "email" && <div><p className="text-muted-foreground">Clicked</p><p>{formatNumber(stats.clicked)}</p></div>}
-                    {key === "sms" && <div><p className="text-muted-foreground">Delivered</p><p>{formatNumber(stats.delivered)}</p></div>}
+                    {key === "whatsapp" && <div><p className="text-muted-foreground">Read</p><p>{formatNumber(stats.activity?.OPENED ?? stats.read)}</p></div>}
+                    {key === "email" && <div><p className="text-muted-foreground">Clicked</p><p>{formatNumber(stats.activity?.CLICKED ?? stats.clicked)}</p></div>}
+                    <div><p className="text-muted-foreground">Interested</p><p>{formatNumber(stats.activity?.INTERESTED)}</p></div>
+                    <div><p className="text-muted-foreground">Not interested</p><p>{formatNumber(stats.activity?.NOT_INTERESTED)}</p></div>
+                    <div><p className="text-muted-foreground">Neutral</p><p>{formatNumber(stats.activity?.NEUTRAL)}</p></div>
+                    <div><p className="text-muted-foreground">Replies · auto</p><p>{formatNumber(stats.activity?.REPLIED)} · {formatNumber(stats.activity?.AUTO_REPLY)}</p></div>
                   </CardContent>
                 </Card>
               );
             })}
           </div>
         </section>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Record campaign activity</CardTitle>
+            <CardDescription>Log activity manually now; future provider integrations can record events here automatically.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2"><Label htmlFor="activity-name">Farmer name</Label><Input id="activity-name" value={activityForm.farmerName} onChange={(event) => setActivityForm((current) => ({ ...current, farmerName: event.target.value }))} placeholder="Optional" /></div>
+              <div className="space-y-2"><Label htmlFor="activity-mobile">Mobile number</Label><Input id="activity-mobile" value={activityForm.farmerMobile} onChange={(event) => setActivityForm((current) => ({ ...current, farmerMobile: event.target.value }))} placeholder="+880..." /></div>
+              <div className="space-y-2">
+                <Label>Channel</Label>
+                <Select value={activityForm.channel} onValueChange={(channel) => setActivityForm((current) => ({ ...current, channel: channel as CampaignActivity["channel"] }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{CHANNELS.map(({ key, label }) => <SelectItem key={key} value={key.toUpperCase()}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Activity</Label>
+                <Select value={activityForm.eventType} onValueChange={(eventType) => setActivityForm((current) => ({ ...current, eventType }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{ACTIVITY_TYPES.map((type) => <SelectItem key={type} value={type}>{type.replace(/_/g, " ").toLowerCase()}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="activity-details">Reply, call outcome, or notes</Label>
+              <Textarea id="activity-details" value={activityForm.details} onChange={(event) => setActivityForm((current) => ({ ...current, details: event.target.value }))} rows={2} placeholder="Optional details. Use AUTO REPLY for automated responses." />
+            </div>
+            <div className="flex justify-end">
+              <Button onClick={saveActivity} disabled={activitySaving}>
+                {activitySaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Record activity
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Recent activity</CardTitle>
+            <CardDescription>Latest 100 tracked events for this campaign.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {report.recentActivity?.length ? report.recentActivity.map((activity) => (
+              <div key={activity._id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium">{activity.farmerName || activity.farmerMobile} <span className="text-xs font-normal text-muted-foreground">· {activity.channel}</span></p>
+                  <p className="text-sm text-emerald-800">{activity.eventType.replace(/_/g, " ")}</p>
+                  {activity.details && <p className="mt-1 text-sm text-slate-600">{activity.details}</p>}
+                </div>
+                <time className="text-xs text-muted-foreground">{formatDate(activity.occurredAt)}</time>
+              </div>
+            )) : <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No activity recorded yet. Use the form above to log a campaign event.</p>}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

@@ -1026,7 +1026,7 @@ const menuItems: MenuItem[] = [
 
           {
             key: "Dose",
-            href: "/marketing-sales/setup/dose",
+            href: "/marketing-sales/setup/doses",
             icon: <Pill size={17} />,
             permissions: [
               PERMISSIONS.dose.view,

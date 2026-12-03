@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
@@ -16,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Trash2, Plus, Search, Eye, Calendar, Target, Gift, AlertTriangle, Play, Pause, StopCircle, Send, Phone, MessageSquare, Mail } from "lucide-react";
+import { Loader2, Trash2, Plus, Search, Eye, Calendar, Target, Gift, AlertTriangle, Play, Pause, StopCircle, Send, Phone, MessageSquare, Mail, Settings } from "lucide-react";
 
 type CampaignChannel = "sms" | "voice" | "whatsapp" | "email";
 type CampaignStatus = "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "CANCELLED" | "PAUSED";
@@ -238,12 +239,17 @@ export default function CampaignsListPage() {
               Configure and track campaigns for farmers. Message delivery will be added when providers are connected.
             </p>
           </div>
-          <Button asChild>
-            <a href="/marketing-sales/campaigns/new">
-              <Plus className="h-4 w-4 mr-2" />
-              New Campaign
-            </a>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              <Link href="/marketing-sales/campaigns/settings"><Settings className="mr-2 h-4 w-4" />Settings</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/marketing-sales/campaigns/new">
+                <Plus className="h-4 w-4 mr-2" />
+                New Campaign
+              </Link>
+            </Button>
+          </div>
         </div>
 
         <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
