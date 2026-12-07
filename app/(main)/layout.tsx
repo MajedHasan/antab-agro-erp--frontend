@@ -1224,40 +1224,26 @@ const menuItems: MenuItem[] = [
                   PERMISSIONS.financialnotes.create,
                 ],
               },
-
               {
-                key: "Statement Of Financial Position",
-                href: "/accounts/reports/financial/financial-position",
-                icon: <Scale size={15} />,
+                key: "Financial Annexures",
+                href: "/accounts/reports/financial/annexures",
+                icon: <FileSpreadsheet size={15} />,
                 permissions: [
-                  PERMISSIONS.financialposition.view,
-                  PERMISSIONS.financialposition.edit,
-                  PERMISSIONS.financialposition.delete,
-                  PERMISSIONS.financialposition.create,
+                  PERMISSIONS.financialnotes.view,
+                  PERMISSIONS.financialnotes.edit,
+                  PERMISSIONS.financialnotes.delete,
+                  PERMISSIONS.financialnotes.create,
                 ],
               },
-
               {
-                key: "Statement Of Profit or Loss & Other Comprehensive Income",
-                href: "/accounts/reports/financial/profit-loss",
-                icon: <TrendingUpIcon />,
+                key: "Financial Reports",
+                href: "/accounts/reports/financial/reports",
+                icon: <Calculator size={15} />,
                 permissions: [
-                  PERMISSIONS.profitloss.view,
-                  PERMISSIONS.profitloss.edit,
-                  PERMISSIONS.profitloss.delete,
-                  PERMISSIONS.profitloss.create,
-                ],
-              },
-
-              {
-                key: "Statement Of Changes in Equity",
-                href: "/accounts/reports/financial/changes-equity",
-                icon: <RefreshCcw size={15} />,
-                permissions: [
-                  PERMISSIONS.changesequity.view,
-                  PERMISSIONS.changesequity.edit,
-                  PERMISSIONS.changesequity.delete,
-                  PERMISSIONS.changesequity.create,
+                  PERMISSIONS.financialreports.view,
+                  PERMISSIONS.financialreports.edit,
+                  PERMISSIONS.financialreports.delete,
+                  PERMISSIONS.financialreports.create,
                 ],
               },
             ],
@@ -3109,15 +3095,6 @@ function NavigationIcon() {
   return (
     <Target
       size={16}
-      strokeWidth={1.8}
-    />
-  );
-}
-
-function TrendingUpIcon() {
-  return (
-    <BarChart3
-      size={15}
       strokeWidth={1.8}
     />
   );
