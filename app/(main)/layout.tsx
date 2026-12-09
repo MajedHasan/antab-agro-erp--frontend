@@ -2201,11 +2201,11 @@ export default function DashboardLayout({
       .map((item) =>
         filterMenuByRBAC(
           item,
-          currentUser ?? null,
+          mounted ? currentUser ?? null : null,
         ),
       )
       .filter((item): item is MenuItem => Boolean(item));
-  }, [currentUser]);
+  }, [currentUser, mounted]);
 
   /* =======================================================
      THEME
@@ -2463,7 +2463,7 @@ export default function DashboardLayout({
             onClose={() => undefined}
             onCollapse={handleToggleSidebar}
             t={t}
-            currentUser={currentUser ?? null}
+            currentUser={mounted ? currentUser ?? null : null}
           />
         </motion.div>
       </div>
@@ -2525,7 +2525,7 @@ export default function DashboardLayout({
               mobile
               onClose={handleCloseMobile}
               t={t}
-              currentUser={currentUser ?? null}
+              currentUser={mounted ? currentUser ?? null : null}
             />
           </motion.div>
         )}

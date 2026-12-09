@@ -101,6 +101,7 @@ type Transaction = {
     createdAt: string;
   };
   type: string;
+  transactionCategory?: string | null;
 };
 
 type VoucherLine = {
@@ -134,7 +135,7 @@ type LedgerSummary = {
 /* ---------- palette per account type ---------- */
 const ACCOUNT_TYPE_META: Record<
   AccountNode["type"],
-  { dot: string; badge: string }
+  { dot: string; badge: string; bdCurrency?: string; cashFlowClassification?: string }
 > = {
   Asset: {
     dot: "bg-[#3aa838]",
@@ -338,12 +339,12 @@ function StatCard({
     rose: "text-rose-700",
   } as const;
   return (
-    <Card className="overflow-hidden border-slate-200 shadow-sm">
+    <Card className="gap-0 overflow-hidden border-slate-200 bg-white py-0 shadow-sm">
       <CardContent className="p-3">
         <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
           {label}
         </div>
-        <div className={cn("mt-1 truncate text-lg font-bold tabular-nums", toneMap[tone])}>
+        <div className={cn("mt-1 break-words text-lg font-bold tabular-nums", toneMap[tone])}>
           ৳ {value}
         </div>
       </CardContent>
@@ -587,6 +588,7 @@ export default function LedgerPage() {
 
   /* --- Transactions --- */
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const transactionRequest = useRef(0);
   const [txLoading, setTxLoading] = useState(false);
   const [txTotal, setTxTotal] = useState(0);
   const [txPage, setTxPage] = useState(1);
@@ -596,9 +598,14 @@ export default function LedgerPage() {
   const [txSearch, setTxSearch] = useState("");
   const [txTypeFilter, setTxTypeFilter] = useState("all");
   const [txStatusFilter, setTxStatusFilter] = useState("all");
+  const [txCategoryFilter, setTxCategoryFilter] = useState("all");
+  const [includeChildren, setIncludeChildren] = useState(true);
+  useEffect(() => { setTxPage(1); }, [dateRange]);
 
   /* --- Summary --- */
   const [summary, setSummary] = useState<LedgerSummary | null>(null);
+  const summaryRequest = useRef(0);
+  const [summaryLoading, setSummaryLoading] = useState(false);
 
   /* --- Detail modal --- */
   const [detailOpen, setDetailOpen] = useState(false);
@@ -715,6 +722,7 @@ export default function LedgerPage() {
   /* ---------- Fetch transactions ---------- */
   const fetchTransactions = useCallback(async () => {
     if (!selectedAccountId) return;
+    const requestId = ++transactionRequest.current;
     setTxLoading(true);
     try {
       const params: any = {
@@ -722,22 +730,25 @@ export default function LedgerPage() {
         skip: (txPage - 1) * txLimit,
         sortBy: txSortBy,
         sortDir: txSortDir,
-        q: txSearch || undefined,
+        search: txSearch || undefined,
         type: txTypeFilter !== "all" ? txTypeFilter : undefined,
         status: txStatusFilter !== "all" ? txStatusFilter : undefined,
+        transactionCategory: txCategoryFilter !== "all" ? txCategoryFilter : undefined,
+        includeChildren,
         from: dateRange?.from ? format(dateRange.from, "yyyy-MM-dd") : undefined,
         to: dateRange?.to ? endOfDayIso(dateRange.to) : undefined,
       };
       const res = await api.get(`/ledger/${selectedAccountId}/transactions`, {
         params,
       });
+      if (requestId !== transactionRequest.current) return;
       const data = res?.data?.data;
       setTransactions(data?.transactions ?? []);
       setTxTotal(data?.meta?.total ?? 0);
     } catch {
-      toast.error("Failed to load transactions");
+      if (requestId === transactionRequest.current) toast.error("Failed to load transactions");
     } finally {
-      setTxLoading(false);
+      if (requestId === transactionRequest.current) setTxLoading(false);
     }
   }, [
     selectedAccountId,
@@ -748,23 +759,30 @@ export default function LedgerPage() {
     txSearch,
     txTypeFilter,
     txStatusFilter,
+    txCategoryFilter,
+    includeChildren,
     dateRange,
   ]);
 
   useEffect(() => {
-    fetchTransactions();
+    const timer = window.setTimeout(() => { void fetchTransactions(); }, 250);
+    return () => { window.clearTimeout(timer); transactionRequest.current++; };
   }, [fetchTransactions]);
 
   /* ---------- Fetch summary ---------- */
   const fetchSummary = useCallback(async () => {
     if (!selectedAccountId) return;
+    const requestId = ++summaryRequest.current;
+    setSummary(null);
+    setSummaryLoading(true);
     try {
-      const params: any = {};
+      const params: any = { includeChildren };
       if (dateRange?.from) params.from = format(dateRange.from, "yyyy-MM-dd");
       if (dateRange?.to) params.to = endOfDayIso(dateRange.to);
       const res = await api.get(`/ledger/${selectedAccountId}/summary`, {
         params,
       });
+      if (requestId !== summaryRequest.current) return;
       const data = res?.data?.data;
       if (data) {
         setSummary({
@@ -779,12 +797,15 @@ export default function LedgerPage() {
         setSummary(null);
       }
     } catch {
-      toast.error("Failed to load summary");
+      if (requestId === summaryRequest.current) toast.error("Failed to load summary");
+    } finally {
+      if (requestId === summaryRequest.current) setSummaryLoading(false);
     }
-  }, [selectedAccountId, dateRange]);
+  }, [selectedAccountId, dateRange, includeChildren]);
 
   useEffect(() => {
     fetchSummary();
+    return () => { summaryRequest.current++; };
   }, [fetchSummary]);
 
   /* ---------- Fetch full voucher for modal ---------- */
@@ -972,7 +993,7 @@ export default function LedgerPage() {
   return (
     <div
       className={cn(
-        "flex h-screen overflow-hidden bg-slate-50",
+        "flex h-full min-h-0 overflow-hidden bg-slate-50",
         isResizing && "select-none",
       )}
     >
@@ -1088,7 +1109,7 @@ export default function LedgerPage() {
                 node={node}
                 depth={0}
                 selectedId={selectedAccountId}
-                onSelect={setSelectedAccountId}
+                onSelect={(id) => { setSelectedAccountId(id); setTxPage(1); }}
                 searchTerm={accountSearch}
                 defaultExpandDepth={expandAllDepth}
               />
@@ -1170,11 +1191,11 @@ export default function LedgerPage() {
                     {dateRange?.from ? (
                       dateRange.to ? (
                         <>
-                          {format(dateRange.from, "MMM dd")} –{" "}
-                          {format(dateRange.to, "MMM dd")}
+                          {format(dateRange.from, "dd MMM yyyy")} –{" "}
+                          {format(dateRange.to, "dd MMM yyyy")}
                         </>
                       ) : (
-                        format(dateRange.from, "MMM dd")
+                        format(dateRange.from, "dd MMM yyyy")
                       )
                     ) : (
                       "Pick range"
@@ -1260,7 +1281,10 @@ export default function LedgerPage() {
           ) : (
             <>
               {/* Summary */}
+              {summaryLoading && <p className="mb-3 text-xs text-slate-500">Loading account balances…</p>}
               {summary && (
+                <>
+                <p className="mb-1 text-[11px] text-slate-500">Approved vouchers for {includeChildren ? "this account and its sub-accounts" : "this account only"}, across all categories. Search and transaction filters do not change these balances.</p>
                 <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
                   <StatCard
                     label="Opening"
@@ -1283,6 +1307,7 @@ export default function LedgerPage() {
                     tone={summary.closingBalance >= 0 ? "green" : "rose"}
                   />
                 </div>
+                </>
               )}
 
               {/* Filters */}
@@ -1331,9 +1356,27 @@ export default function LedgerPage() {
                   <option value="Rejected">Rejected</option>
                 </select>
 
+                <select
+                  value={txCategoryFilter}
+                  onChange={(e) => {
+                    setTxCategoryFilter(e.target.value);
+                    setTxPage(1);
+                  }}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-[#3aa838]"
+                >
+                  <option value="all">All categories</option>
+                  <option value="Purchase">Purchase</option>
+                  <option value="Sales">Sales</option>
+                  <option value="Production">Production</option>
+                  <option value="Journal">Journal</option>
+                  <option value="Contra">Contra</option>
+                </select>
+
                 {(txSearch ||
                   txTypeFilter !== "all" ||
-                  txStatusFilter !== "all") && (
+                  txStatusFilter !== "all" ||
+                  txCategoryFilter !== "all" ||
+                  includeChildren) && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1341,6 +1384,8 @@ export default function LedgerPage() {
                       setTxSearch("");
                       setTxTypeFilter("all");
                       setTxStatusFilter("all");
+                      setTxCategoryFilter("all");
+                      setIncludeChildren(false);
                       setTxPage(1);
                     }}
                     className="h-9 text-slate-500"
@@ -1350,6 +1395,18 @@ export default function LedgerPage() {
                   </Button>
                 )}
 
+                <label className="flex items-center gap-2 text-xs cursor-pointer select-none hover:text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={includeChildren}
+                    onChange={(e) => {
+                      setIncludeChildren(e.target.checked);
+                      setTxPage(1);
+                    }}
+                    className="h-3.5 w-3.5 rounded border-gray-300 text-[#3aa838] focus:ring-[#3aa838]"
+                  />
+                  Include child accounts
+                </label>
                 <div className="ml-auto text-xs text-muted-foreground tabular-nums">
                   {txTotal} records
                 </div>
@@ -1445,6 +1502,8 @@ export default function LedgerPage() {
                               </TableCell>
                               <TableCell className="max-w-[250px] truncate px-3 py-2 text-xs text-slate-700">
                                 {tx.description}
+                                {includeChildren && tx.accountName && <span className="block text-[10px] text-slate-500">{tx.accountCode} · {tx.accountName}</span>}
+                                <span className="block text-[10px] text-slate-500">{tx.transactionCategory || "Unclassified"}</span>
                               </TableCell>
                               <TableCell className="px-3 py-2 text-right text-xs font-semibold tabular-nums text-[#2f8a2f]">
                                 {tx.debit > 0 ? formatTaka(tx.debit) : ""}

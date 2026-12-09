@@ -62,12 +62,12 @@ export default function AccountMultiSelect({
     );
   }, [accounts]);
   const filtered = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    return accounts.filter((account) =>
-      !search ||
-      `${account.code} ${account.name} ${account.type}`.toLowerCase().includes(search),
-    );
-  }, [accounts, query]);
+    const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    return accounts.filter((account) => {
+      const text = `${account.code} ${account.name} ${account.type} ${labels.get(account.parent || "")?.name || ""}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  }, [accounts, labels, query]);
   const toggle = (id: string) => {
     onChange(
       selected.includes(id)
@@ -117,7 +117,7 @@ export default function AccountMultiSelect({
                 return (
                   <CommandItem
                     key={account._id}
-                    value={`${account.code} ${account.name}`}
+                    value={account._id}
                     onSelect={() => toggle(account._id)}
                     className="gap-2 py-2"
                     style={{ paddingLeft: `${8 + Math.min(depths.get(account._id) || 0, 6) * 12}px` }}
@@ -147,7 +147,7 @@ export default function AccountMultiSelect({
             </CommandGroup>
           </CommandList>
           <div className="flex items-center justify-between border-t px-3 py-2 text-xs text-slate-500">
-            <span>{selected.length} selected</span>
+            <span>{filtered.length} of {accounts.length} accounts · {selected.length} selected</span>
             <Button
               type="button"
               variant="ghost"

@@ -50,6 +50,21 @@ interface Account {
   name: string;
   type: "Asset" | "Liability" | "Equity" | "Revenue" | "Expense";
   category: string;
+  // 🔧 Phase 1: New COA properties (for BFRS/IFRS compliance)
+  controlAccount?: string;         // ObjectId ref to control account
+  cashFlowClassification?: "Operating" | "Investing" | "Financing";
+  financialStatementLine?:
+    | "Assets"
+    | "Liabilities"
+    | "Equity"
+    | "Income"
+    | "Expenses"
+    | "OtherIncome"
+    | "OtherExpenses";
+  bdCurrency?: "BDT" | "USD" | "EUR" | "GBP" | "Other";
+  isBlocking?: boolean;
+  effectiveFrom?: string | Date;
+  openingBalanceHandling?: "Keep" | "Reset" | "Prorate";
   parent?: string | null;
   balance?: number;
   openingBalance?: number;

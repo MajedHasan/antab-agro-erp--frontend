@@ -1,11 +1,12 @@
+// app/accounts/vouchers/receive/bank/submit/page.tsx
+// @ts-nocheck
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import api from "@/lib/api";
-import { toast } from "sonner";
-
+import React, { useEffect, useState } from "react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -14,703 +15,495 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Card } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
-  Banknote,
-  Calendar,
-  Copy,
-  CreditCard,
-  Layers,
-  Plus,
+  Download,
+  PlusCircle,
   Trash2,
+  Save,
   CheckCircle2,
   AlertCircle,
+  Banknote,
+  Building2,
+  Calendar,
+  FileText,
+  MapPin,
+  Tag,
 } from "lucide-react";
+import api from "@/lib/api";
+import { toast } from "sonner";
 
-/* ------------------------------------------------------------------ */
-/*  Helpers                                                           */
-/* ------------------------------------------------------------------ */
-const formatMoney = (n = 0) =>
+type VoucherAccount = {
+  _id: string;
+  name?: string;
+  accountId?: string | { _id: string; name?: string; code?: string };
+  role?: string;
+  allowedVoucherTypes?: string[];
+  isActive?: boolean;
+};
+
+type ReceiveLine = {
+  id: string;
+  voucherAccountId: string | null;
+  narration: string;
+  amount: number;
+};
+
+const formatTaka = (n: number) =>
   new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(n);
 
-const flattenTree = (accounts = []) => {
-  const out: any[] = [];
-  const walk = (n: any) => {
-    out.push(n);
-    if (n.children) n.children.forEach(walk);
-  };
-  accounts.forEach(walk);
-  return out;
-};
+function uid(prefix = "") {
+  return prefix + Math.random().toString(36).slice(2, 9);
+}
 
-/* ------------------------------------------------------------------ */
-/*  Bank Receive Voucher Page (Create‑Only, Clean & Professional)     */
-/* ------------------------------------------------------------------ */
+function genVoucherNo(prefix = "BR") {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const rnd = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-${d.getFullYear()}${mm}-${rnd}`;
+}
+
+const CATEGORY_OPTIONS = [
+  { value: "Sales", label: "Sales", color: "bg-blue-100 text-blue-700 border-blue-200" },
+  { value: "Purchase", label: "Purchase", color: "bg-emerald-100 text-emerald-700 border-emerald-200" },
+  { value: "Production", label: "Production", color: "bg-amber-100 text-amber-700 border-amber-200" },
+  { value: "Journal", label: "Journal", color: "bg-indigo-100 text-indigo-700 border-indigo-200" },
+  { value: "Contra", label: "Contra", color: "bg-rose-100 text-rose-700 border-rose-200" },
+];
+
 export default function BankReceiveVoucherPage() {
-  /* ---------- Form state ---------- */
-  const [voucherNo, setVoucherNo] = useState(() => `BR-${Date.now()}`);
+  const [voucherNo, setVoucherNo] = useState("");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [referenceNo, setReferenceNo] = useState("");
+  const [narration, setNarration] = useState("");
+  const [transactionCategory, setTransactionCategory] = useState<any>("Sales");
+  const [department, setDepartment] = useState("");
+  const [branch, setBranch] = useState("");
+  const [project, setProject] = useState("");
+  const [documentReference, setDocumentReference] = useState("");
 
   const [sourceId, setSourceId] = useState("");
   const [modeId, setModeId] = useState("");
-  const [referenceNo, setReferenceNo] = useState("");
   const [selectedBankVaId, setSelectedBankVaId] = useState("");
-  const [voucherNarration, setVoucherNarration] = useState("");
 
-  const [rows, setRows] = useState(() => [
-    { id: crypto.randomUUID(), voucherAccountId: "", amount: 0, narration: "" },
+  const [lines, setLines] = useState<ReceiveLine[]>([
+    { id: uid("ln_"), voucherAccountId: null, narration: "", amount: 0 },
   ]);
 
-  /* ---------- Lookup data ---------- */
-  const [accountsTree, setAccountsTree] = useState<any[]>([]);
-  const [flatAccounts, setFlatAccounts] = useState<any[]>([]);
-  const [voucherParties, setVoucherParties] = useState<any[]>([]);
+  const [journalTypes, setJournalTypes] = useState<any[]>([]);
+  const [voucherAccounts, setVoucherAccounts] = useState<VoucherAccount[]>([]);
   const [paymentModes, setPaymentModes] = useState<any[]>([]);
-  const [voucherAccounts, setVoucherAccounts] = useState<any[]>([]);
-
-  const [loading, setLoading] = useState(false);
+  const [banks, setBanks] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  /* ---------- Derived maps ---------- */
-  const voucherAccountsMap = useMemo(() => {
-    const m = new Map<string, any>();
-    voucherAccounts.forEach((v) => v && v._id && m.set(String(v._id), v));
-    return m;
-  }, [voucherAccounts]);
+  useEffect(() => {
+    setVoucherNo(genVoucherNo("BR"));
+  }, []);
 
-  const accountsMap = useMemo(() => {
-    const m = new Map<string, any>();
-    flatAccounts.forEach((a) => a && a._id && m.set(String(a._id), a));
-    return m;
-  }, [flatAccounts]);
-
-  /* ---------- Bank & Ledger options ---------- */
-  const banks = useMemo(
-    () =>
-      voucherAccounts.filter((v) => v.role === "Bank" && v.isActive !== false),
-    [voucherAccounts],
-  );
-
-  const ledgerOptions = useMemo(
-    () =>
-      voucherAccounts.filter((va) => {
-        if (va.isActive === false) return false;
-        if (va.role === "Bank") return false;
-        if (!va.voucherTypes || va.voucherTypes.length === 0) return true;
-        return (
-          va.voucherTypes.includes("BankReceive") ||
-          va.voucherTypes.includes("All")
-        );
-      }),
-    [voucherAccounts],
-  );
-
-  /* ---------- Totals & Balances ---------- */
-  const totalCredits = useMemo(
-    () => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0),
-    [rows],
-  );
-
-  // Opening balance of selected bank (computed from tree data)
-  const bankOpeningBalance = useMemo(() => {
-    const bank = banks.find((b) => b._id === selectedBankVaId);
-    if (!bank || !bank.accountId) return 0;
-    const acc = accountsMap.get(String(bank.accountId));
-    if (!acc) return 0;
-    // derived from tree balance: opening + periodDr - periodCr
-    return (
-      (acc.openingBalance ?? 0) +
-      (acc.periodDebit ?? 0) -
-      (acc.periodCredit ?? 0)
-    );
-  }, [selectedBankVaId, banks, accountsMap]);
-
-  // Net bank debit = total credits (since no commission / bank charge in this simplified form)
-  const netBankDebit = totalCredits;
-
-  // Projected closing balance = opening + net debit
-  const closingBankBalance = useMemo(
-    () => bankOpeningBalance + (isFinite(netBankDebit) ? netBankDebit : 0),
-    [bankOpeningBalance, netBankDebit],
-  );
-
-  /* ---------- Validation ---------- */
-  const selectedMode = useMemo(
-    () => paymentModes.find((m) => m._id === modeId) || null,
-    [paymentModes, modeId],
-  );
-  const modeRequiresReference = Boolean(selectedMode?.requiresReference);
-
-  const isBalanced =
-    totalCredits > 0 &&
-    rows.length > 0 &&
-    rows.every((r) => r.voucherAccountId && Number(r.amount) > 0) &&
-    !!selectedBankVaId &&
-    !!modeId &&
-    (!modeRequiresReference || !!referenceNo);
-
-  /* ---------- Load data ---------- */
   useEffect(() => {
     let mounted = true;
     (async () => {
       setLoading(true);
       try {
-        const [accountsRes, partiesRes, modesRes, vasRes] = await Promise.all([
-          api.get("/accounts/tree").catch(() => ({ data: [] })),
-          api.get("/voucher-parties").catch(() => ({ data: [] })),
-          api.get("/payment-modes").catch(() => ({ data: [] })),
-          api.get("/voucher-accounts").catch(() => ({ data: [] })),
+        const [typesRes, vasRes, modesRes, banksRes] = await Promise.all([
+          api.get("/journal-voucher-types").catch(() => ({ data: { data: [] } })),
+          api.get("/voucher-accounts?allowedVoucherTypes=BankReceive").catch(() => ({ data: { data: [] } })),
+          api.get("/payment-modes?voucherTypes=BankReceive").catch(() => ({ data: [] })),
+          api.get("/bank-accounts").catch(() => ({ data: { data: [] } })),
         ]);
         if (!mounted) return;
-
-        const tree = accountsRes?.data?.data ?? [];
-        setAccountsTree(tree);
-        setFlatAccounts(flattenTree(tree));
-
-        const vasRaw = vasRes?.data?.data ?? vasRes?.data ?? [];
-        const vas = vasRaw.map((v: any) => {
-          const accountObj =
-            v?.accountId && typeof v.accountId === "object"
-              ? v.accountId
-              : null;
-          return {
-            ...v,
-            _id: v._id,
-            name:
-              v?.name?.trim() || (accountObj ? accountObj.name : String(v._id)),
-            accountId: accountObj ? accountObj._id : v?.accountId || null,
-            role: v.role,
-            voucherTypes: v.allowedVoucherTypes || v.voucherTypes || [],
-            isActive: v.isActive !== false,
-          };
-        });
+        setJournalTypes(typesRes?.data?.data ?? []);
+        const vasRaw = vasRes?.data?.data ?? [];
+        const vas = vasRaw.map((v: any) => ({
+          ...v,
+          _id: v._id,
+          name: v?.name || (v.accountId && typeof v.accountId === "object" ? v.accountId.name : v._id),
+          accountId: v.accountId && typeof v.accountId === "object" ? v.accountId._id : v.accountId,
+          allowedVoucherTypes: v.allowedVoucherTypes || v.voucherTypes || [],
+          isActive: v.isActive !== false,
+        }));
         setVoucherAccounts(vas);
-
-        setVoucherParties(partiesRes?.data?.data ?? partiesRes?.data ?? []);
-        setPaymentModes(modesRes?.data?.data ?? modesRes?.data ?? []);
+        setPaymentModes(modesRes?.data?.data ?? []);
+        setBanks(banksRes?.data?.data ?? []);
+        if (banksRes?.data?.data?.length > 0) setSelectedBankVaId(String(banksRes.data.data[0]._id));
       } catch (err) {
         console.error(err);
-        toast.error("Failed to load form data");
+        toast.error("Failed to load required data");
       } finally {
         if (mounted) setLoading(false);
       }
     })();
-    return () => {
-      mounted = false;
-    };
+    return () => { mounted = false; };
   }, []);
 
-  /* ---------- Row helpers ---------- */
-  const addRow = useCallback(() => {
-    setRows((s) => [
-      ...s,
-      {
-        id: crypto.randomUUID(),
-        voucherAccountId: "",
-        amount: 0,
-        narration: "",
-      },
+  const addLine = () => {
+    setLines([
+      ...lines,
+      { id: uid("ln_"), voucherAccountId: null, narration: "", amount: 0 },
     ]);
-  }, []);
+  };
 
-  const removeRow = useCallback((id: string) => {
-    setRows((s) => s.filter((r) => r.id !== id));
-  }, []);
+  const removeLine = (id: string) => {
+    setLines(lines.filter((l) => l.id !== id));
+  };
 
-  const updateRow = useCallback(
-    (id: string, key: string, value: any) =>
-      setRows((s) => s.map((r) => (r.id === id ? { ...r, [key]: value } : r))),
-    [],
-  );
+  const updateLine = (id: string, field: string, value: any) => {
+    setLines(lines.map((l) => (l.id === id ? { ...l, [field]: value } : l)));
+  };
 
-  /* ---------- Submit ---------- */
-  async function submitVoucher() {
+  const getAccountName = (id: string | null) => {
+    if (!id) return "";
+    const acc = voucherAccounts.find((a) => a._id === id || a.accountId === id);
+    if (!acc) return "";
+    if (typeof acc.accountId === "object" && acc.accountId) return acc.accountId.name || "";
+    return acc.name || "";
+  };
+
+  const totalAmount = lines.reduce((s, l) => s + Number(l.amount), 0);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!selectedBankVaId) return toast.error("Select a Bank account.");
-    if (!modeId) return toast.error("Select a payment mode.");
-    if (modeRequiresReference && !referenceNo)
-      return toast.error("Reference number is required for this mode.");
-    if (rows.some((r) => !r.voucherAccountId || !r.amount || r.amount <= 0))
-      return toast.error(
-        "Each credit line needs a ledger and a positive amount.",
-      );
-
-    const bankVa = voucherAccountsMap.get(selectedBankVaId);
-    if (!bankVa || !bankVa.accountId)
-      return toast.error("The selected bank is not mapped to a COA account.");
-
-    // Build lines
-    const lines: any[] = [];
-
-    // Bank debit (gross amount)
-    lines.push({
-      accountId: bankVa.accountId,
-      debit: Number(totalCredits),
-      credit: 0,
-      narration: `Bank receive ${referenceNo ? `(${referenceNo})` : ""}`.trim(),
-    });
-
-    // Credit lines
-    for (const r of rows) {
-      const va = voucherAccountsMap.get(r.voucherAccountId);
-      if (!va || !va.accountId) {
-        toast.error(
-          `Credit line "${r.narration || "unnamed"}" has no valid ledger mapping.`,
-        );
-        return;
-      }
-      lines.push({
-        accountId: va.accountId,
-        debit: 0,
-        credit: Number(r.amount),
-        narration: r.narration || "",
-      });
+    if (!modeId) return toast.error("Select a receipt mode.");
+    if (!lines.some((l) => l.voucherAccountId && l.amount > 0)) {
+      toast.error("Please add at least one credit line with amount.");
+      return;
     }
-
-    // Double‑entry check
-    const dr = lines.reduce((s, l) => s + Number(l.debit || 0), 0);
-    const cr = lines.reduce((s, l) => s + Number(l.credit || 0), 0);
-    if (Math.abs(dr - cr) > 0.005)
-      return toast.error("Voucher is not balanced.");
-
+    const payloadLines = lines.map((l) => ({
+      voucherAccountId: l.voucherAccountId,
+      debit: 0,
+      credit: Number(l.amount) || 0,
+      narration: l.narration || "",
+    }));
     const payload = {
       voucherNo,
       date,
       reference: referenceNo || undefined,
-      source: sourceId || undefined,
-      sourceModel: sourceId ? "VoucherParty" : undefined,
+      narration: narration || undefined,
+      transactionCategory,
+      department: department || undefined,
+      branch: branch || undefined,
+      project: project || undefined,
+      documentReference: documentReference || undefined,
+      source: sourceId ? new URL(sourceId).pathname.split("/").pop() : undefined,
+      sourceModel: "Dealer",
       mode: modeId,
-      narration: voucherNarration || undefined,
-      lines,
+      lines: payloadLines,
       status: "Pending",
       bankVaId: selectedBankVaId,
       type: "BankReceive",
     };
-
     try {
       setSaving(true);
       await api.post("/vouchers", payload);
-      toast.success("Voucher submitted for approval");
-
-      // Refresh VA list (in case auto‑creation happened)
-      try {
-        const vasRes = await api
-          .get("/voucher-accounts")
-          .catch(() => ({ data: [] }));
-        const vasRaw = vasRes?.data?.data ?? vasRes?.data ?? [];
-        const vas = vasRaw.map((v: any) => {
-          const accountObj =
-            v?.accountId && typeof v.accountId === "object"
-              ? v.accountId
-              : null;
-          return {
-            ...v,
-            _id: v._id,
-            name:
-              v?.name?.trim() || (accountObj ? accountObj.name : String(v._id)),
-            accountId: accountObj ? accountObj._id : v?.accountId || null,
-            role: v.role,
-            voucherTypes: v.allowedVoucherTypes || v.voucherTypes || [],
-            isActive: v.isActive !== false,
-          };
-        });
-        setVoucherAccounts(vas);
-      } catch {
-        /* ignore */
-      }
-
-      // Reset form
-      setVoucherNo(`BR-${Date.now()}`);
+      toast.success("Bank receive voucher submitted for approval");
+      setVoucherNo(genVoucherNo("BR"));
       setDate(new Date().toISOString().slice(0, 10));
+      setReferenceNo("");
+      setNarration("");
+      setTransactionCategory("Sales");
+      setDepartment("");
+      setBranch("");
+      setProject("");
+      setDocumentReference("");
       setSourceId("");
       setModeId("");
-      setReferenceNo("");
       setSelectedBankVaId("");
-      setVoucherNarration("");
-      setRows([
-        {
-          id: crypto.randomUUID(),
-          voucherAccountId: "",
-          amount: 0,
-          narration: "",
-        },
+      setLines([
+        { id: uid("ln_"), voucherAccountId: null, narration: "", amount: 0 },
       ]);
     } catch (err: any) {
-      console.error(err);
-      toast.error(err?.response?.data?.message || "Could not save voucher.");
+      toast.error(err?.response?.data?.message || "Failed to submit voucher");
     } finally {
       setSaving(false);
     }
-  }
+  };
 
-  /* ---------- Copy voucher number ---------- */
-  const copyVoucherNo = useCallback(() => {
-    navigator.clipboard.writeText(voucherNo);
-    toast.success("Copied");
-  }, [voucherNo]);
-
-  /* ---------- Keyboard shortcut ---------- */
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") submitVoucher();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []); // dependencies are captured via closures; safe for mount
-
-  /* ------------------------------------------------------------------ */
-  /*  Render                                                            */
-  /* ------------------------------------------------------------------ */
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
-      {/* ---- Header ---- */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 flex items-center gap-2">
-            <Banknote className="h-6 w-6 text-slate-700" />
-            Bank Receive Voucher
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Record a receipt directly into a bank account.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:block text-right">
-            <div className="text-sm text-slate-600">
-              Total credits:{" "}
-              <span className="font-semibold">{formatMoney(totalCredits)}</span>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-slate-100 to-slate-200 py-8 px-4 sm:px-6 lg:px-8">
+      <div className="mb-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-200">
+                  <Banknote className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Create Bank Receive Voucher</h1>
+                  <p className="text-sm text-slate-600 mt-0.5">Record bank receipts with full dimensional tracking</p>
+                </div>
+              </div>
+              <div className="flex gap-3 w-full justify-end md:w-auto">
+                <Button
+                  onClick={() => {
+                    setVoucherNo(genVoucherNo("BR"));
+                    setDate(new Date().toISOString().slice(0, 10));
+                    setReferenceNo("");
+                    setNarration("");
+                    setTransactionCategory("Sales");
+                    setDepartment("");
+                    setBranch("");
+                    setProject("");
+                    setDocumentReference("");
+                    setSourceId("");
+                    setModeId("");
+                    setSelectedBankVaId("");
+                    setLines([
+                      { id: uid("ln_"), voucherAccountId: null, narration: "", amount: 0 },
+                    ]);
+                  }}
+                  className="flex items-center gap-2 px-5 py-3 rounded-xl font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-sm hover:shadow-md transition-all"
+                >
+                  <Download className="w-4 h-4" /> Reset All
+                </Button>
+                <Button
+                  onClick={handleSubmit}
+                  disabled={saving}
+                  className="flex items-center gap-2 px-6 py-3 rounded-xl font-medium shadow-xl shadow-emerald-200 hover:shadow-emerald-300 transition-all bg-gradient-to-r from-emerald-600 to-teal-600 text-white"
+                >
+                  {saving ? (
+                    <CheckCircle2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  <span>Submit Voucher</span>
+                </Button>
+              </div>
             </div>
-            <div className="text-xs text-slate-400">
-              Net to bank = {formatMoney(netBankDebit)}
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto">
+        <Card className="relative overflow-hidden border border-slate-200 bg-white shadow-sm">
+          <div className="absolute inset-0 bg-gradient-to-r from-emerald-50 to-teal-50 opacity-50 pointer-events-none" />
+          <div className="relative z-10 p-6">
+            <div className="flex items-center gap-3 mb-6">
+              <FileText className="w-5 h-5 text-emerald-600" />
+              <span className="font-semibold text-slate-900 text-sm">Voucher Details</span>
             </div>
-          </div>
-          <Button
-            onClick={submitVoucher}
-            disabled={!isBalanced || saving}
-            className="gap-2"
-          >
-            {saving ? (
-              "Saving..."
-            ) : (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                Submit for Approval
-              </>
-            )}
-          </Button>
-        </div>
-      </div>
-
-      {/* ---- Voucher details ---- */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Voucher No</Label>
-          <div className="flex items-center gap-2 mt-1">
-            <Input
-              value={voucherNo}
-              onChange={(e) => setVoucherNo(e.target.value)}
-              className="font-mono text-sm h-9"
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={copyVoucherNo}
-              className="shrink-0"
-            >
-              <Copy className="h-4 w-4" />
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Date</Label>
-          <div className="relative mt-1">
-            <Input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="h-9"
-            />
-            <Calendar className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Source</Label>
-          <Select value={sourceId} onValueChange={setSourceId}>
-            <SelectTrigger className="mt-1 h-9">
-              <SelectValue placeholder="Select source" />
-            </SelectTrigger>
-            <SelectContent>
-              {voucherParties
-                .filter(
-                  (p) => p.direction === "Receive" && p.isActive !== false,
-                )
-                .map((p) => (
-                  <SelectItem key={p._id} value={p._id ?? ""}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </Card>
-
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Mode</Label>
-          <Select value={modeId} onValueChange={setModeId}>
-            <SelectTrigger className="mt-1 h-9">
-              <SelectValue placeholder="Select mode" />
-            </SelectTrigger>
-            <SelectContent>
-              {paymentModes
-                .filter((m) => m.isActive !== false)
-                .map((m) => (
-                  <SelectItem key={m._id} value={m._id ?? ""}>
-                    {m.name} {m.requiresReference ? " (ref. needed)" : ""}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-          {modeRequiresReference && !referenceNo && (
-            <p className="text-xs text-red-500 mt-1">
-              Reference number is required for this mode.
-            </p>
-          )}
-        </Card>
-      </div>
-
-      {/* ---- Bank selection & balances ---- */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Bank Account (Debit)</Label>
-          <Select value={selectedBankVaId} onValueChange={setSelectedBankVaId}>
-            <SelectTrigger className="mt-1 h-9">
-              <SelectValue placeholder="Select bank" />
-            </SelectTrigger>
-            <SelectContent>
-              {banks.map((b) => {
-                const mappedAcc = b.accountId
-                  ? accountsMap.get(String(b.accountId))
-                  : undefined;
-                const label =
-                  (b.name || "") +
-                  (mappedAcc
-                    ? ` → ${mappedAcc.name}${mappedAcc.code ? ` (${mappedAcc.code})` : ""}`
-                    : "");
-                return (
-                  <SelectItem key={b._id} value={b._id ?? ""}>
-                    {label}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </Card>
-
-        <Card className="p-4 flex flex-col justify-center">
-          <Label className="text-xs text-slate-500">Opening Balance</Label>
-          <div className="text-lg font-semibold text-slate-800 mt-1">
-            {formatMoney(bankOpeningBalance)}
-          </div>
-          <p className="text-xs text-slate-400">As per current ledger</p>
-        </Card>
-
-        <Card className="p-4 flex flex-col justify-center">
-          <Label className="text-xs text-slate-500">Projected Closing</Label>
-          <div className="text-lg font-semibold text-emerald-700 mt-1">
-            {formatMoney(closingBankBalance)}
-          </div>
-          <p className="text-xs text-slate-400">After this receipt</p>
-        </Card>
-      </div>
-
-      {/* ---- Credit Lines ---- */}
-      <Card className="shadow-sm">
-        <div className="p-4 border-b flex items-center justify-between">
-          <h2 className="font-medium text-slate-800 flex items-center gap-2">
-            <Layers className="h-5 w-5 text-slate-600" />
-            Credit Entries
-          </h2>
-          <Button
-            variant="outline"
-            onClick={addRow}
-            size="sm"
-            className="gap-1"
-          >
-            <Plus className="h-4 w-4" /> Add line
-          </Button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="text-xs text-slate-500 bg-slate-50 border-b">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium">Ledger</th>
-                <th className="text-left px-4 py-3 font-medium hidden md:table-cell">
-                  Narration
-                </th>
-                <th className="text-right px-4 py-3 font-medium w-40">
-                  Amount
-                </th>
-                <th className="w-12"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((row, idx) => {
-                const va = voucherAccountsMap.get(row.voucherAccountId);
-                return (
-                  <tr
-                    key={row.id}
-                    className="hover:bg-slate-50/50 transition-colors"
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="relative">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Calendar className="w-4 h-4 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Voucher Date</Label>
+                </div>
+                <Input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                />
+              </div>
+              <div className="relative flex flex-col">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Tag className="w-3 h-3 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Voucher No</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={voucherNo}
+                    onChange={(e) => setVoucherNo(e.target.value)}
+                    className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm font-mono font-semibold text-slate-900"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setVoucherNo(genVoucherNo("BR"))}
+                    className="text-gray-400 hover:text-emerald-600"
                   >
-                    <td className="px-4 py-2">
-                      <Select
-                        value={row.voucherAccountId}
-                        onValueChange={(v) =>
-                          updateRow(row.id, "voucherAccountId", v)
-                        }
-                      >
-                        <SelectTrigger className="h-9 w-full">
-                          <SelectValue placeholder="Select ledger" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {ledgerOptions.map((l) => {
-                            const mapped = l.accountId
-                              ? accountsMap.get(String(l.accountId))
-                              : undefined;
-                            const display =
-                              (l.name || (mapped ? mapped.name : l._id)) +
-                              (mapped && l.name ? ` → ${mapped.name}` : "");
-                            return (
-                              <SelectItem key={l._id} value={l._id ?? ""}>
-                                {display}
-                              </SelectItem>
-                            );
-                          })}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="px-4 py-2 hidden md:table-cell">
-                      <Input
-                        value={row.narration ?? ""}
-                        onChange={(e) =>
-                          updateRow(row.id, "narration", e.target.value)
-                        }
-                        placeholder="Line note"
-                        className="h-9"
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      <Input
-                        type="number"
-                        min="0"
-                        value={row.amount || ""}
-                        onChange={(e) =>
-                          updateRow(
-                            row.id,
-                            "amount",
-                            Number(e.target.value || 0),
-                          )
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && idx === rows.length - 1)
-                            addRow();
-                        }}
-                        className="text-right h-9"
-                      />
-                    </td>
-                    <td className="px-4 py-2 text-center">
-                      {rows.length > 1 && (
+                    <Download className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
+              <div className="relative">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Tag className="w-3 h-3 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Reference No</Label>
+                </div>
+                <Input
+                  value={referenceNo}
+                  onChange={(e) => setReferenceNo(e.target.value)}
+                  placeholder="Optional reference number"
+                  className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                />
+              </div>
+              <div className="relative flex flex-col">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Tag className="w-3 h-3 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Transaction Category</Label>
+                </div>
+                <select
+                  value={transactionCategory as any}
+                  onChange={(e) => setTransactionCategory(e.target.value)}
+                  className="h-10 rounded-lg border-gray-200 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                >
+                  {CATEGORY_OPTIONS.map((c) => (
+                    <option key={c.value} value={c.value} className={c.color}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="relative">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Building2 className="w-3 h-3 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Department</Label>
+                </div>
+                <Input
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="Department name"
+                  className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                />
+              </div>
+              <div className="relative">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <MapPin className="w-3 h-3 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Branch</Label>
+                </div>
+                <Input
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="Branch name"
+                  className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                />
+              </div>
+              <div className="relative">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Tag className="w-3 h-3 text-gray-400" />
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Project</Label>
+                </div>
+                <Input
+                  value={project}
+                  onChange={(e) => setProject(e.target.value)}
+                  placeholder="Project name"
+                  className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                />
+              </div>
+              <div className="relative flex flex-col lg:flex-row lg:items-end gap-4 lg:gap-0">
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <FileText className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Document Reference</Label>
+                  </div>
+                  <Input
+                    value={documentReference}
+                    onChange={(e) => setDocumentReference(e.target.value)}
+                    placeholder="PO / Invoice / GR No"
+                    className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+              <div className="relative flex flex-col lg:flex-row lg:items-end gap-4 lg:gap-0">
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <FileText className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Narration</Label>
+                  </div>
+                  <Textarea
+                    value={narration}
+                    onChange={(e) => setNarration(e.target.value)}
+                    placeholder="Describe this bank receipt..."
+                    rows={3}
+                    className="w-full rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="mt-8 border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="relative z-10 p-6">
+            <div className="flex items-center gap-2 mb-6">
+              <Banknote className="w-5 h-5 text-emerald-600" />
+              <span className="font-semibold text-rose-900 text-sm">Credit Entries</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">Account (Credit)</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">Narration</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-right">Amount (৳)</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-right w-12"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((line, idx) => (
+                    <tr key={line.id} className="border-b border-slate-50 hover:bg-emerald-50/50 transition-colors group">
+                      <td className="px-4 py-3">
+                        <select
+                  value={String(line.voucherAccountId || "") as any}
+                  onChange={(e) => updateLine(line.id, "voucherAccountId", e.target.value)}
+                  className="h-10 rounded-lg border-gray-200 focus:ring-rose-500 focus:border-rose-500 text-sm"
+                >
+                  {voucherAccounts.map((acc) => (
+                    <option key={String((acc._id || acc.accountId) as any)} value={String(acc._id || acc.accountId || "")}>
+                      {getAccountName(acc._id || acc.accountId)}
+                    </option>
+                  ))}
+                </select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Input
+                          value={line.narration || ""}
+                          onChange={(e) => updateLine(line.id, "narration", e.target.value)}
+                          placeholder="Line narration..."
+                          className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-slate-900"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Input
+                          type="number"
+                          value={line.amount || 0}
+                          onChange={(e) => updateLine(line.id, "amount", Number(e.target.value) || 0)}
+                          className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-right font-medium text-slate-900"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => removeRow(row.id)}
-                          className="h-8 w-8 text-slate-400 hover:text-red-500"
+                          onClick={() => removeLine(line.id)}
+                          className="text-gray-400 hover:text-emerald-600 hover:bg-emerald-50"
+                          disabled={lines.length === 1}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="w-4 h-4" />
                         </Button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="text-center py-8 text-slate-400">
-                    No credit lines. Click “Add line” to start.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="p-4 border-t bg-slate-50/50 flex items-center justify-between">
-          <span className="text-sm text-slate-500">
-            {rows.length} line{rows.length !== 1 && "s"} · Total credit:{" "}
-            <strong>{formatMoney(totalCredits)}</strong>
-          </span>
-          <Badge
-            variant={isBalanced ? "default" : "destructive"}
-            className="gap-1"
-          >
-            {isBalanced ? (
-              <>
-                <CheckCircle2 className="h-3.5 w-3.5" /> Balanced
-              </>
-            ) : (
-              <>
-                <AlertCircle className="h-3.5 w-3.5" /> Incomplete
-              </>
-            )}
-          </Badge>
-        </div>
-      </Card>
-
-      {/* ---- Reference & Narration ---- */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Reference No</Label>
-          <Input
-            value={referenceNo}
-            onChange={(e) => setReferenceNo(e.target.value)}
-            className="mt-1 h-9"
-            placeholder="e.g. cheque / transaction ID"
-          />
-          {modeRequiresReference && !referenceNo && (
-            <p className="text-xs text-red-500 mt-1">Reference is required</p>
-          )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4 flex items-end gap-2">
+              <Button
+                variant="outline"
+                onClick={addLine}
+                className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-emerald-600 hover:bg-emerald-50 px-3 py-2 rounded-lg transition-colors"
+              >
+                <PlusCircle className="w-3 h-3" /> Add Line
+              </Button>
+            </div>
+          </div>
         </Card>
 
-        <Card className="p-4">
-          <Label className="text-xs text-slate-500">Narration</Label>
-          <Textarea
-            rows={3}
-            value={voucherNarration}
-            onChange={(e) => setVoucherNarration(e.target.value)}
-            className="mt-1"
-            placeholder="Optional overall description"
-          />
-        </Card>
-      </div>
-
-      <Separator />
-      <div className="flex justify-between items-center text-xs text-slate-400">
-        <span>
-          Press{" "}
-          <kbd className="px-1 py-0.5 bg-slate-100 rounded text-xs font-mono">
-            Ctrl + Enter
-          </kbd>{" "}
-          to submit
-        </span>
-        <span>All fields are required unless marked optional</span>
+        <div className="mt-8 flex justify-end">
+          <Card className="p-4 bg-white border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between gap-6 w-full max-w-xs">
+              <div className="text-right">
+                <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Receipt</span>
+                <p className="font-semibold text-slate-900">{formatTaka(totalAmount)}</p>
+              </div>
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
   );

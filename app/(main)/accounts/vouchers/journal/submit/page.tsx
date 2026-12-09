@@ -1,7 +1,7 @@
 // app/accounts/vouchers/journal/submit/page.tsx
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,12 +20,15 @@ import {
   Trash2,
   Save,
   CheckCircle2,
-  AlertCircle,
+  Banknote,
+  Building2,
+  Calendar,
+  FileText,
+  MapPin,
+  Tag,
 } from "lucide-react";
 import api from "@/lib/api";
 import { toast } from "sonner";
-
-/* ---------------- Types ---------------- */
 
 type JournalVoucherType = {
   _id: string;
@@ -56,10 +59,8 @@ type JournalLine = {
   voucherAccountId: string | null;
   debit: number;
   credit: number;
-  narration?: string;
+  narration: string;
 };
-
-/* ---------------- Helpers ---------------- */
 
 const formatTaka = (n: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -78,26 +79,40 @@ function genVoucherNo(prefix = "JV") {
   return `${prefix}-${d.getFullYear()}${mm}-${rnd}`;
 }
 
-/* ---------------- Component ---------------- */
+const CATEGORY_OPTIONS = [
+  { value: "Journal", label: "Journal", color: "bg-indigo-100 text-indigo-700 border-indigo-200" },
+  { value: "Purchase", label: "Purchase", color: "bg-emerald-100 text-emerald-700 border-emerald-200" },
+  { value: "Sales", label: "Sales", color: "bg-blue-100 text-blue-700 border-blue-200" },
+  { value: "Production", label: "Production", color: "bg-amber-100 text-amber-700 border-amber-200" },
+  { value: "Contra", label: "Contra", color: "bg-rose-100 text-rose-700 border-rose-200" },
+];
 
 export default function JournalVoucherPage() {
-  const [voucherNo, setVoucherNo] = useState(() => genVoucherNo("JV"));
+  const [voucherNo, setVoucherNo] = useState("");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reference, setReference] = useState("");
   const [voucherTypeId, setVoucherTypeId] = useState<string>("");
   const [narration, setNarration] = useState("");
+  const [transactionCategory, setTransactionCategory] = useState<any>("Journal");
+  const [department, setDepartment] = useState("");
+  const [branch, setBranch] = useState("");
+  const [project, setProject] = useState("");
+  const [documentReference, setDocumentReference] = useState("");
 
   const [lines, setLines] = useState<JournalLine[]>([
     { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
     { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
   ]);
 
-  /* ---------- Master data ---------- */
   const [journalTypes, setJournalTypes] = useState<JournalVoucherType[]>([]);
   const [voucherAccounts, setVoucherAccounts] = useState<VoucherAccount[]>([]);
   const [accountsTree, setAccountsTree] = useState<AccountNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setVoucherNo(genVoucherNo("JV"));
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -135,80 +150,61 @@ export default function JournalVoucherPage() {
     return () => { mounted = false; };
   }, []);
 
-  /* ---------- Derived ledger list ---------- */
-  const accountMap = useMemo(() => {
-    const map = new Map<string, AccountNode>();
-    const flat = (nodes: any[]) => {
-      nodes.forEach((n) => {
-        if (n?._id) map.set(n._id, { _id: n._id, name: n.name, code: n.code });
-        if (n.children) flat(n.children);
-      });
-    };
-    flat(accountsTree);
-    return map;
-  }, [accountsTree]);
-
-  /* ---------- Computed totals ---------- */
-  const totalDebit = useMemo(() => lines.reduce((s, l) => s + (l.debit || 0), 0), [lines]);
-  const totalCredit = useMemo(() => lines.reduce((s, l) => s + (l.credit || 0), 0), [lines]);
-  const hasEmptyLedger = lines.some((l) => !l.voucherAccountId && (l.debit || l.credit));
-  const hasBothSides = lines.some((l) => l.debit > 0 && l.credit > 0);
-  const isBalanced =
-    Math.abs(totalDebit - totalCredit) < 0.005 &&
-    totalDebit > 0 &&
-    !hasEmptyLedger &&
-    !hasBothSides;
-
-  /* ---------- Row helpers ---------- */
   const addLine = () => {
-    setLines((s) => [
-      ...s,
+    setLines([
+      ...lines,
       { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
     ]);
   };
 
   const removeLine = (id: string) => {
-    setLines((s) => s.filter((l) => l.id !== id));
+    setLines(lines.filter((l) => l.id !== id));
   };
 
-  const updateLine = (id: string, patch: Partial<JournalLine>) => {
-    setLines((s) => s.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const updateLine = (id: string, field: string, value: any) => {
+    setLines(lines.map((l) => (l.id === id ? { ...l, [field]: value } : l)));
   };
 
-  /* ---------- Submit ---------- */
-  const handleSubmit = async () => {
-    // Validation
+  const getAccountName = (id: string | null) => {
+    if (!id) return "";
+    const acc = voucherAccounts.find((a) => a._id === id || a.accountId === id);
+    if (!acc) return "";
+    if (typeof acc.accountId === "object" && acc.accountId) return acc.accountId.name || "";
+    return acc.name || "";
+  };
+
+  const totalDebit = lines.reduce((s, l) => s + Number(l.debit), 0);
+  const totalCredit = lines.reduce((s, l) => s + Number(l.credit), 0);
+  const isBalanced = Math.abs(totalDebit - totalCredit) < 0.005;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!isBalanced) {
-      toast.error("Debit and Credit totals must match and be greater than zero.");
+      toast.error("Voucher is not balanced. Debit and Credit must be equal.");
       return;
     }
-    if (hasEmptyLedger) {
-      toast.error("Some lines have amounts but no ledger selected.");
-      return;
-    }
-    if (hasBothSides) {
-      toast.error("Some lines have both Debit and Credit values – keep only one.");
+    if (!lines.some((l) => l.voucherAccountId && (l.debit > 0 || l.credit > 0))) {
+      toast.error("Please add at least one line with an amount.");
       return;
     }
 
-    const payloadLines = lines
-      .filter((l) => l.voucherAccountId && (l.debit || l.credit))
-      .map((l) => {
-        const va = voucherAccounts.find((v) => v._id === l.voucherAccountId);
-        const accountId = va?.accountId || l.voucherAccountId;
-        return {
-          accountId,
-          debit: Number(l.debit || 0),
-          credit: Number(l.credit || 0),
-          narration: l.narration || "",
-        };
-      });
+    const payloadLines = lines.map((l) => ({
+      voucherAccountId: l.voucherAccountId,
+      debit: Number(l.debit) || 0,
+      credit: Number(l.credit) || 0,
+      narration: l.narration || "",
+    }));
 
     const payload = {
       voucherNo,
       date,
       reference: reference || undefined,
       narration: narration || undefined,
+      transactionCategory,
+      department: department || undefined,
+      branch: branch || undefined,
+      project: project || undefined,
+      documentReference: documentReference || undefined,
       lines: payloadLines,
       status: "Pending",
       type: "Journal",
@@ -218,315 +214,344 @@ export default function JournalVoucherPage() {
       setSaving(true);
       await api.post("/vouchers", payload);
       toast.success("Journal voucher submitted for approval");
-
-      // Reset form
       setVoucherNo(genVoucherNo("JV"));
       setDate(new Date().toISOString().slice(0, 10));
       setReference("");
       setVoucherTypeId("");
       setNarration("");
+      setTransactionCategory("Journal");
+      setDepartment("");
+      setBranch("");
+      setProject("");
+      setDocumentReference("");
       setLines([
         { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
         { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
       ]);
     } catch (err: any) {
-      console.error(err);
-      toast.error(err?.response?.data?.message || "Failed to save journal voucher");
+      toast.error(err?.response?.data?.message || "Failed to submit voucher");
     } finally {
       setSaving(false);
     }
   };
 
-  /* ---------------- Render ---------------- */
-
-  if (loading) {
-    return (
-      <div className="p-6 text-center text-gray-500">Loading journal setup…</div>
-    );
-  }
-
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Journal Voucher</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Create adjustment, reclassification, or other journal entries
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            onClick={handleSubmit}
-            disabled={!isBalanced || saving}
-            className="gap-2"
-          >
-            {saving ? "Saving..." : <><Save className="mr-2 h-4 w-4" /> Save</>}
-          </Button>
-        </div>
-      </div>
-
-      {/* Voucher header card */}
-      <Card className="p-4 grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div>
-          <Label>Voucher No</Label>
-          <Input
-            value={voucherNo}
-            onChange={(e) => setVoucherNo(e.target.value)}
-          />
-        </div>
-        <div>
-          <Label>Date</Label>
-          <Input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </div>
-        <div>
-          <Label>Journal Type</Label>
-          <Select value={voucherTypeId} onValueChange={setVoucherTypeId}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select type" />
-            </SelectTrigger>
-            <SelectContent>
-              {journalTypes
-                .filter((t) => t.isActive !== false)
-                .map((t) => (
-                  <SelectItem key={t._id} value={t._id}>
-                    {t.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Reference</Label>
-          <Input
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-            placeholder="Optional reference"
-          />
-        </div>
-      </Card>
-
-      {/* Lines table */}
-      <Card className="p-0 overflow-hidden">
-        <div className="flex items-center justify-between p-4">
-          <div className="font-semibold text-gray-900">Line Items</div>
-          <Button onClick={addLine} variant="ghost" className="gap-2">
-            <PlusCircle className="h-4 w-4" /> Add Line
-          </Button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-100 text-sm">
-              <tr>
-                <th className="px-4 py-2 text-left">Ledger</th>
-                <th className="px-4 py-2 text-right w-36">Debit</th>
-                <th className="px-4 py-2 text-right w-36">Credit</th>
-                <th className="px-4 py-2 text-left hidden md:table-cell">Narration</th>
-                <th className="px-4 py-2 w-12"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((ln, idx) => {
-                const va = voucherAccounts.find((v) => v._id === ln.voucherAccountId);
-                const acc = va?.accountId
-                  ? accountMap.get(String(va.accountId))
-                  : undefined;
-                const missingLedger = !ln.voucherAccountId && (ln.debit || ln.credit);
-                const bothSides = ln.debit > 0 && ln.credit > 0;
-                return (
-                  <tr
-                    key={ln.id}
-                    className={`border-t hover:bg-gray-50/50 ${
-                      missingLedger ? "bg-red-50" : ""
-                    }`}
-                  >
-                    <td className="px-4 py-2">
-                      <Select
-                        value={ln.voucherAccountId ?? ""}
-                        onValueChange={(v) =>
-                          updateLine(ln.id, { voucherAccountId: v || null })
-                        }
-                      >
-                        <SelectTrigger
-                          className={`w-full ${missingLedger ? "border-red-400" : ""}`}
-                        >
-                          <SelectValue placeholder="Select ledger" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-64">
-                          {voucherAccounts
-                            .filter((v) => v.isActive !== false)
-                            .map((v) => {
-                              const a = v.accountId
-                                ? accountMap.get(String(v.accountId))
-                                : undefined;
-                              const display = `${v.name || ""}${a ? ` → ${a.name} (${a.code})` : ""}`;
-                              return (
-                                <SelectItem key={v._id} value={v._id}>
-                                  {display}
-                                </SelectItem>
-                              );
-                            })}
-                        </SelectContent>
-                      </Select>
-                      {missingLedger && (
-                        <div className="text-xs text-red-600 mt-1">
-                          Select a ledger for this amount
-                        </div>
-                      )}
-                      {bothSides && (
-                        <div className="text-xs text-red-600 mt-1">
-                          Debit and credit both set – keep only one
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        className="text-right"
-                        value={ln.debit === 0 ? "" : String(ln.debit)}
-                        onChange={(e) =>
-                          updateLine(ln.id, {
-                            debit: Number(e.target.value || 0),
-                            credit: 0,
-                          })
-                        }
-                      />
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        className="text-right"
-                        value={ln.credit === 0 ? "" : String(ln.credit)}
-                        onChange={(e) =>
-                          updateLine(ln.id, {
-                            credit: Number(e.target.value || 0),
-                            debit: 0,
-                          })
-                        }
-                      />
-                    </td>
-                    <td className="px-4 py-2 hidden md:table-cell">
-                      <Input
-                        value={ln.narration ?? ""}
-                        onChange={(e) =>
-                          updateLine(ln.id, { narration: e.target.value })
-                        }
-                        placeholder="Line note"
-                      />
-                    </td>
-                    <td className="px-4 py-2 text-center">
-                      {lines.length > 2 && (
-                        <button
-                          className="text-red-600"
-                          onClick={() => removeLine(ln.id)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="bg-gray-50 font-semibold">
-                <td className="px-4 py-3 text-right">Totals</td>
-                <td className="px-4 py-3 text-right text-emerald-700">
-                  {totalDebit.toFixed(2)}
-                </td>
-                <td className="px-4 py-3 text-right text-red-700">
-                  {totalCredit.toFixed(2)}
-                </td>
-                <td colSpan={2}></td>
-              </tr>
-              <tr
-                className={`${
-                  isBalanced ? "bg-emerald-50" : "bg-red-50"
-                } text-sm`}
-              >
-                <td className="px-4 py-2 text-left font-medium" colSpan={3}>
-                  {isBalanced ? (
-                    <span className="text-emerald-700 flex items-center gap-1">
-                      <CheckCircle2 className="h-4 w-4" /> Balanced
-                    </span>
+    <div className="min-h-screen bg-slate-50/60 py-8 px-4 sm:px-6 lg:px-8 dark:bg-slate-950">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="mb-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-200">
+                  <Banknote className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h1 className="text-2xl font-bold text-slate-900">Chart of Accounts</h1>
+                  <p className="text-sm text-slate-600 mt-0.5">Manage your chart of accounts</p>
+                </div>
+              </div>
+              <div className="flex gap-3 w-full justify-end md:w-auto">
+                <Button
+                  onClick={() => {
+                    setVoucherNo(genVoucherNo("JV"));
+                    setDate(new Date().toISOString().slice(0, 10));
+                    setReference("");
+                    setNarration("");
+                    setTransactionCategory("Journal");
+                    setDepartment("");
+                    setBranch("");
+                    setProject("");
+                    setDocumentReference("");
+                    setLines([
+                      { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
+                      { id: uid("ln_"), voucherAccountId: null, debit: 0, credit: 0, narration: "" },
+                    ]);
+                  }}
+                  className="flex items-center gap-2 px-5 py-3 rounded-xl font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-sm hover:shadow-md transition-all"
+                >
+                  <Download className="w-4 h-4" /> Reset All
+                </Button>
+                <Button
+                  onClick={handleSubmit}
+                  disabled={saving || !isBalanced}
+                  className="flex items-center gap-2 px-6 py-3 rounded-xl font-medium shadow-xl shadow-indigo-200 hover:shadow-indigo-300 transition-all bg-gradient-to-r from-indigo-600 to-purple-600 text-white"
+                >
+                  {saving ? (
+                    <CheckCircle2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <span className="text-red-700 flex items-center gap-1">
-                      <AlertCircle className="h-4 w-4" /> Not balanced
-                    </span>
+                    <Save className="w-4 h-4" />
                   )}
-                </td>
-                <td className="px-4 py-2 text-left" colSpan={3}>
-                  {hasEmptyLedger && (
-                    <span className="text-red-600">Some lines missing ledger</span>
-                  )}
-                  {hasBothSides && (
-                    <span className="text-red-600 ml-3">
-                      Some lines have both debit & credit
-                    </span>
-                  )}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Card>
-
-      {/* Narration & Actions */}
-      <Card className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-        <div className="md:col-span-2">
-          <Label>Narration (voucher level)</Label>
-          <Textarea
-            rows={3}
-            value={narration}
-            onChange={(e) => setNarration(e.target.value)}
-            placeholder="Explain the purpose of this journal entry"
-          />
-        </div>
-        <div className="space-y-3">
-          <Label>Actions</Label>
-          <div className="flex gap-2">
-            <Button
-              onClick={handleSubmit}
-              disabled={!isBalanced || saving}
-            >
-              <Save className="mr-2 h-4 w-4" />
-              {saving ? "Saving..." : "Save"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setVoucherNo(genVoucherNo("JV"));
-                setLines([
-                  {
-                    id: uid("ln_"),
-                    voucherAccountId: null,
-                    debit: 0,
-                    credit: 0,
-                    narration: "",
-                  },
-                  {
-                    id: uid("ln_"),
-                    voucherAccountId: null,
-                    debit: 0,
-                    credit: 0,
-                    narration: "",
-                  },
-                ]);
-              }}
-            >
-              Reset
-            </Button>
+                  <span>Submit Voucher</span>
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
-      </Card>
+
+        <div className="max-w-7xl mx-auto">
+          {/* Voucher Details Card */}
+          <Card className="border border-slate-200 bg-white shadow-sm overflow-hidden">
+            <div className="bg-indigo-50 border-b border-indigo-100 p-4">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-indigo-600" />
+                <span className="font-semibold text-indigo-900 text-sm">Voucher Details</span>
+              </div>
+            </div>
+            <div className="p-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Calendar className="w-4 h-4 text-gray-400" />
+                    <Label className="text-xs font-medium text-gray-600 uppercase tracking-wider leading-none">Voucher Date</Label>
+                  </div>
+                  <Input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm"
+                  />
+                </div>
+                <div className="relative flex flex-col">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Tag className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-medium text-gray-600 uppercase tracking-wider leading-none">Voucher No</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={voucherNo}
+                      onChange={(e) => setVoucherNo(e.target.value)}
+                      className="h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm font-mono font-semibold text-slate-900"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setVoucherNo(genVoucherNo("JV"))}
+                      className="text-gray-400 hover:text-indigo-600"
+                    >
+                      <Download className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <MapPin className="w-4 h-4 text-gray-400" />
+                    <Label className="text-xs font-semibold text-gray-600 uppercase tracking-wider leading-none">Reference</Label>
+                  </div>
+                  <Input
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                    placeholder="Optional reference number"
+                    className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                  />
+                </div>
+                <div className="relative flex flex-col">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Tag className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Transaction Category</Label>
+                  </div>
+                  <Select
+                    value={transactionCategory as any}
+                    onValueChange={(v: any) => setTransactionCategory(v)}
+                  >
+                    <SelectTrigger className="h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900">
+                      <SelectValue placeholder="Select category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CATEGORY_OPTIONS.map((c) => (
+                        <SelectItem key={c.value} value={c.value} className={c.color}>
+                          {c.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Building2 className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Department</Label>
+                  </div>
+                  <Input
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    placeholder="Department name"
+                    className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                  />
+                </div>
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <MapPin className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Branch</Label>
+                  </div>
+                  <Input
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    placeholder="Branch name"
+                    className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                  />
+                </div>
+                <div className="relative">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Tag className="w-3 h-3 text-gray-400" />
+                    <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Project</Label>
+                  </div>
+                  <Input
+                    value={project}
+                    onChange={(e) => setProject(e.target.value)}
+                    placeholder="Project name"
+                    className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                  />
+                </div>
+                <div className="relative flex flex-col lg:flex-row lg:items-end gap-4 lg:gap-0">
+                  <div className="relative">
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <FileText className="w-3 h-3 text-gray-400" />
+                      <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Document Reference</Label>
+                    </div>
+                    <Input
+                      value={documentReference}
+                      onChange={(e) => setDocumentReference(e.target.value)}
+                      placeholder="PO / Invoice / GR No"
+                      className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
+                <div className="relative flex flex-col lg:flex-row lg:items-end gap-4 lg:gap-0">
+                  <div className="relative">
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <FileText className="w-3 h-3 text-gray-400" />
+                      <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider leading-none">Narration</Label>
+                    </div>
+                    <Textarea
+                      value={narration}
+                      onChange={(e) => setNarration(e.target.value)}
+                      placeholder="Describe this transaction..."
+                      rows={3}
+                      className="w-full rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+        </Card>
+
+        {/* Line Items Section */}
+        <Card className="mt-8 border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="bg-indigo-50 border-b border-indigo-100 p-4">
+            <div className="flex items-center gap-2">
+              <Banknote className="w-4 h-4 text-indigo-600" />
+              <span className="font-semibold text-indigo-900 text-sm">Line Items</span>
+              <span className="ml-auto text-xs font-medium text-indigo-700 bg-indigo-100 px-2 py-1 rounded">
+                {isBalanced ? "Balanced" : "Not Balanced"}
+              </span>
+            </div>
+          </div>
+          <div className="p-6">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">Account</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">Narration</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-right">Debit (৳)</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-right">Credit (৳)</th>
+                    <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-right w-12"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((line, idx) => (
+                    <tr key={line.id} className="border-b border-slate-50 hover:bg-gray-50/50 transition-colors group">
+                      <td className="px-4 py-3">
+                        <Select
+                          value={line.voucherAccountId || ""}
+                          onValueChange={(v: any) => updateLine(line.id, "voucherAccountId", v || null)}
+                        >
+                          <SelectTrigger className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900">
+                            <SelectValue placeholder="Select account" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {voucherAccounts.map((acc) => (
+                              <SelectItem key={String(acc._id || acc.accountId || "") as any} value={String(acc._id || acc.accountId || "") as any}>
+                                {getAccountName(acc._id)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Input
+                          value={line.narration || ""}
+                          onChange={(e) => updateLine(line.id, "narration", e.target.value)}
+                          placeholder="Line narration..."
+                          className="w-full h-10 rounded-lg border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 text-sm text-slate-900"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Input
+                          type="number"
+                          value={line.debit || 0}
+                          onChange={(e) => updateLine(line.id, "debit", Number(e.target.value) || 0)}
+                          className="w-full h-10 rounded-lg border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm text-right font-medium text-slate-900"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Input
+                          type="number"
+                          value={line.credit || 0}
+                          onChange={(e) => updateLine(line.id, "credit", Number(e.target.value) || 0)}
+                          className="w-full h-10 rounded-lg border-slate-200 focus:border-rose-500 focus:ring-rose-500 text-sm text-right font-medium text-slate-900"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeLine(line.id)}
+                          className="text-gray-400 hover:text-rose-600 hover:bg-rose-50"
+                          disabled={lines.length === 1}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4 flex items-end gap-2">
+              <Button
+                variant="outline"
+                onClick={addLine}
+                className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 px-3 py-2 rounded-lg transition-colors"
+              >
+                <PlusCircle className="w-3 h-3" /> Add Line Item
+              </Button>
+            </div>
+          </div>
+        </Card>
+
+        {/* Totals Section */}
+        <div className="mt-8 flex justify-end">
+          <Card className="p-4 bg-white border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between gap-6 w-full max-w-xs">
+              <div className="text-right">
+                <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Debit</span>
+                <p className="font-semibold text-slate-900">{formatTaka(totalDebit)}</p>
+              </div>
+              <div className="w-px h-4 bg-slate-200" />
+              <div className="text-right">
+                <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Credit</span>
+                <p className="font-semibold text-slate-900">{formatTaka(totalCredit)}</p>
+              </div>
+              <div className="w-px h-4 bg-slate-200" />
+              <div className={`text-right font-semibold ${isBalanced ? "text-emerald-600" : "text-rose-600"}`}>
+                {isBalanced ? "Balanced" : "Not Balanced"}
+              </div>
+            </div>
+          </Card>
+        </div>
+        </div>
+      </div>
     </div>
   );
 }

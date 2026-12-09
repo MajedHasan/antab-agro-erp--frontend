@@ -31,7 +31,8 @@ import api from "@/lib/api";
 import AccountMultiSelect, {
   FinancialAccountOption,
 } from "@/components/accounts/financial/AccountMultiSelect";
-import { replaceWorksheetCell } from "@/components/accounts/financial/worksheetCells";
+import { replaceWorksheetCell, stripComputedRow } from "@/components/accounts/financial/worksheetCells";
+import { prepareNextYear } from "@/components/accounts/financial/nextYear";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -65,6 +66,7 @@ type Adjustment = {
   sourceType: "account" | "workbook";
   accountIds: string[];
   basis: "opening" | "movement" | "closing";
+  transactionCategory?: string;
   sourceWorkbookId: string;
   sourceRowId: string;
   sourceColumnId: string;
@@ -76,13 +78,16 @@ type AdjustmentCalculation = {
 };
 type CellConfig = {
   columnId: string;
-  sourceType: "account" | "workbook" | "formula" | "manual" | "blank";
+  sourceType: "account" | "workbook" | "formula" | "percentage" | "manual" | "blank";
   accountIds: string[];
   basis: "opening" | "movement" | "closing";
+  transactionCategory?: string;
   sourceWorkbookId: string;
   sourceRowId: string;
   sourceColumnId: string;
   formulaTerms: FormulaTerm[];
+  percentageBase?: { rowId: string; columnId: string };
+  percentageRate?: { rowId: string; columnId: string };
   manualValues: { periodId: string; amount: number }[];
   reverseSign?: boolean;
   adjustments?: Adjustment[];
@@ -103,6 +108,21 @@ type AccountBreakdownNode = {
   code: string;
   name: string;
   type: string;
+  // 🔧 Phase 1: New COA properties (for BFRS/IFRS compliance)
+  controlAccount?: string;
+  cashFlowClassification?: "Operating" | "Investing" | "Financing";
+  financialStatementLine?:
+    | "Assets"
+    | "Liabilities"
+    | "Equity"
+    | "Income"
+    | "Expenses"
+    | "OtherIncome"
+    | "OtherExpenses";
+  bdCurrency?: "BDT" | "USD" | "EUR" | "GBP" | "Other";
+  isBlocking?: boolean;
+  effectiveFrom?: string | Date;
+  openingBalanceHandling?: "Keep" | "Reset" | "Prorate";
   directValues: Record<string, number>;
   values: Record<string, number>;
   children: AccountBreakdownNode[];
@@ -116,7 +136,7 @@ type LedgerTransaction = {
   credit: number;
   journalEntry: { entryNumber: string };
 };
-type Workbook = {
+export type Workbook = {
   _id?: string;
   workbookType: WorkbookType;
   workbookNo?: string;
@@ -131,7 +151,15 @@ type WorkbookSummary = Pick<
   "_id" | "workbookType" | "workbookNo" | "title" | "periods" | "columns" | "updatedAt"
 >;
 
+function workbookPayload(workbook: Workbook): Workbook {
+  return {
+    ...workbook,
+    rows: workbook.rows.map(stripComputedRow),
+  };
+}
+
 const API = "/reports/financial-workbooks";
+const voucherCategories = ["Purchase", "Sales", "Production", "Adjustment", "Journal", "Contra", "BankReceive", "BankPayment", "CashReceive", "CashPayment"];
 const typeMeta: Record<
   WorkbookType,
   { title: string; singular: string; icon: typeof FileSpreadsheet; description: string }
@@ -409,6 +437,7 @@ function cellSourceLabel(cell?: CellConfig) {
   }
   if (cell.sourceType === "workbook") return "Linked worksheet";
   if (cell.sourceType === "formula") return "Calculation";
+  if (cell.sourceType === "percentage") return "Percentage calculation";
   return "Manual amount";
 }
 
@@ -468,6 +497,16 @@ function AccountBreakdownTable({
               Own balance: {money(node.directValues[period.periodId])}
             </span>
           )}
+        </td>
+      ))}
+      {periods.map((period) => (
+        <td key={`bdCurrency_${period.periodId}`} className="min-w-24 px-3 py-2 text-right text-xs">
+          <span className="block">{node.bdCurrency || "-"}</span>
+        </td>
+      ))}
+      {periods.map((period) => (
+        <td key={`cashFlow_${period.periodId}`} className="min-w-24 px-3 py-2 text-right text-xs">
+          <span className="block">{node.cashFlowClassification || "-"}</span>
         </td>
       ))}
     </tr>
@@ -542,6 +581,7 @@ function WorkbookHelpDialog({
             <li>Closing cost = opening cost + additions − disposals.</li>
             <li>Closing depreciation = opening + annual charge + adjustments − depreciation removed on disposals.</li>
             <li>Written-down value = closing cost − closing accumulated depreciation. Use your approved depreciation policy.</li>
+            <li>For a percentage charge, enter a rate in an earlier cell, then choose “Percentage of another amount” and select the base and rate.</li>
           </ul>
         ) : (
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
@@ -551,6 +591,7 @@ function WorkbookHelpDialog({
           </ul>
         )}
         <p className="text-sm text-slate-700">To adjust a closing amount, open it and use “Add adjustment”. The adjustment is calculated separately for every period.</p>
+        <p className="text-sm text-slate-700">Use “Prepare next year” on a saved worksheet to make a separate copy; review new-year manual amounts and linked worksheets.</p>
       </DialogContent>
     </Dialog>
   );
@@ -581,9 +622,10 @@ export default function FinancialWorkbookManager({
     roots: AccountBreakdownNode[];
     periods: Period[];
     adjustments?: Record<string, AdjustmentCalculation>;
+    transactionCategory?: string;
   } | null>(null);
   const [voucherView, setVoucherView] = useState<{
-    accountId: string; accountName: string; periodId: string; scope: "period" | "history"; page: number;
+    accountId: string; accountName: string; periodId: string; scope: "period" | "history"; page: number; search: string;
   } | null>(null);
   const [voucherData, setVoucherData] = useState<{ transactions: LedgerTransaction[]; total: number } | null>(null);
   const [voucherError, setVoucherError] = useState("");
@@ -606,12 +648,15 @@ export default function FinancialWorkbookManager({
     setLoadingVouchers(true);
     setVoucherError("");
     setVoucherData(null);
+    const timer = window.setTimeout(() => {
     api.get(`/ledger/${voucherView.accountId}/transactions`, {
       params: {
         from: voucherView.scope === "period" ? `${cleanDate(period.start)}T00:00:00.000Z` : undefined,
         to: `${cleanDate(period.end)}T23:59:59.999Z`,
         limit: 25,
         skip: voucherView.page * 25,
+        transactionCategory: accountBreakdown.transactionCategory || undefined,
+        search: voucherView.search.trim() || undefined,
       },
     }).then((response) => {
       if (!active) return;
@@ -625,7 +670,8 @@ export default function FinancialWorkbookManager({
     }).finally(() => {
       if (active) setLoadingVouchers(false);
     });
-    return () => { active = false; };
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [voucherView, accountBreakdown]);
 
   const loadList = useCallback(async () => {
@@ -731,7 +777,7 @@ export default function FinancialWorkbookManager({
     }
     const timer = window.setTimeout(async () => {
       try {
-        const response = await api.post(`${API}/preview`, workbook);
+        const response = await api.post(`${API}/preview`, workbookPayload(workbook));
         if (sequence === previewSequence.current) {
           const rows = response.data?.data?.rows;
           if (!Array.isArray(rows)) throw new Error("Worksheet calculations were not returned");
@@ -789,6 +835,7 @@ export default function FinancialWorkbookManager({
   const addRow = (
     kind: WorkbookRow["kind"] = "normal",
     sourceType: CellConfig["sourceType"] = "blank",
+    afterIndex?: number,
   ) => {
     if (!workbook) return;
     const row = blankRow(workbook.columns, kind);
@@ -802,10 +849,9 @@ export default function FinancialWorkbookManager({
         })),
       }));
     }
-    setWorkbook({
-      ...workbook,
-      rows: [...workbook.rows, row],
-    });
+    const rows = [...workbook.rows];
+    rows.splice(afterIndex === undefined ? rows.length : afterIndex + 1, 0, row);
+    setWorkbook({ ...workbook, rows });
   };
 
   const moveRow = (rowIndex: number, direction: -1 | 1) => {
@@ -819,12 +865,19 @@ export default function FinancialWorkbookManager({
 
   const removeRow = (rowId: string) => {
     if (!workbook) return;
+    const referenced = workbook.rows.some((row) => row.rowId !== rowId && row.cells.some((cell) =>
+      cell.formulaTerms?.some((term) => term.rowId === rowId) ||
+      (cell.sourceType === "percentage" && (cell.percentageBase?.rowId === rowId || cell.percentageRate?.rowId === rowId)),
+    ));
+    if (referenced && !window.confirm("Other calculations use this line. Removing it will change or clear those calculations. Continue?")) return;
     updateWorkbook({
       rows: workbook.rows
         .filter((row) => row.rowId !== rowId)
         .map((row) => ({
           ...row,
           cells: row.cells.map((cell) => {
+            if (cell.sourceType === "percentage" &&
+                (cell.percentageBase?.rowId === rowId || cell.percentageRate?.rowId === rowId)) return blankCell(cell.columnId);
             if (cell.sourceType !== "formula") return cell;
             const formulaTerms = cell.formulaTerms.filter((term) => term.rowId !== rowId);
             return formulaTerms.length
@@ -849,6 +902,13 @@ export default function FinancialWorkbookManager({
 
   const removeColumn = (columnId: string) => {
     if (!workbook || workbook.columns.length <= 1) return;
+    const referenced = workbook.rows.some((row) => row.cells.some((cell) =>
+      cell.columnId !== columnId && (
+        cell.formulaTerms?.some((term) => term.columnId === columnId) ||
+        (cell.sourceType === "percentage" && (cell.percentageBase?.columnId === columnId || cell.percentageRate?.columnId === columnId))
+      ),
+    ));
+    if (referenced && !window.confirm("Other calculations use this column. Removing it will change or clear those calculations. Continue?")) return;
     updateWorkbook({
       columns: workbook.columns.filter((column) => column.columnId !== columnId),
       rows: workbook.rows.map((row) => ({
@@ -856,6 +916,8 @@ export default function FinancialWorkbookManager({
         cells: row.cells
           .filter((cell) => cell.columnId !== columnId)
           .map((cell) => {
+            if (cell.sourceType === "percentage" &&
+                (cell.percentageBase?.columnId === columnId || cell.percentageRate?.columnId === columnId)) return blankCell(cell.columnId);
             if (cell.sourceType !== "formula") return cell;
             const formulaTerms = cell.formulaTerms.filter((term) => term.columnId !== columnId);
             return formulaTerms.length
@@ -881,6 +943,19 @@ export default function FinancialWorkbookManager({
       isComparative: true,
     };
     updateWorkbook({ periods: [...workbook.periods, period] });
+  };
+
+  const copyForNextYear = () => {
+    if (!workbook?._id) return;
+    if (!window.confirm("Prepare a separate worksheet for the next year? The current worksheet stays unchanged. New-year manual amounts start at zero and must be reviewed. Linked worksheets with manual amounts may need their own new-year copies.")) return;
+    try {
+      setWorkbook(prepareNextYear(workbook, makeId("period")));
+      setWorkbookMode("edit");
+      setError("");
+      toast.info("New-year copy prepared. Review manual amounts and linked worksheets before saving.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not prepare the next year.");
+    }
   };
 
   const setCurrentAndPriorFinancialYears = () => {
@@ -1009,6 +1084,7 @@ export default function FinancialWorkbookManager({
       roots: evaluatedRow?.accountBreakdown?.[column.columnId] || [],
       periods: workbook?.periods || [],
       adjustments: evaluatedRow?.adjustmentBreakdown?.[column.columnId],
+      transactionCategory: row.cells.find((cell) => cell.columnId === column.columnId)?.transactionCategory,
     });
   };
 
@@ -1024,7 +1100,7 @@ export default function FinancialWorkbookManager({
               cells: replaceWorksheetCell(row.cells, cellDraft),
             },
       );
-      const response = await api.post(`${API}/preview`, { ...workbook, rows });
+      const response = await api.post(`${API}/preview`, workbookPayload({ ...workbook, rows }));
       const evaluatedRow = response.data?.data?.rows?.find(
         (row: WorkbookRow) => row.rowId === editingCell.rowId,
       );
@@ -1039,6 +1115,7 @@ export default function FinancialWorkbookManager({
         roots: evaluatedRow.accountBreakdown?.[editingCell.columnId] || [],
         periods: workbook.periods,
         adjustments: evaluatedRow.adjustmentBreakdown?.[editingCell.columnId],
+        transactionCategory: cellDraft.transactionCategory,
       });
     } catch (requestError: any) {
       toast.error(
@@ -1078,6 +1155,10 @@ export default function FinancialWorkbookManager({
       toast.error("Choose an amount and complete each adjustment, or remove it.");
       return;
     }
+    if (cellDraft.sourceType === "percentage" && (!cellDraft.percentageBase?.rowId || !cellDraft.percentageBase.columnId || !cellDraft.percentageRate?.rowId || !cellDraft.percentageRate.columnId)) {
+      toast.error("Choose the base amount and the rate for the percentage.");
+      return;
+    }
     updateRow(editingCell.rowId, {
       cells: replaceWorksheetCell(row.cells, cellDraft),
     });
@@ -1092,9 +1173,10 @@ export default function FinancialWorkbookManager({
     }
     setSaving(true);
     try {
+      const payload = workbookPayload(workbook);
       const response = workbook._id
-        ? await api.put(`${API}/${workbook._id}`, workbook)
-        : await api.post(API, workbook);
+        ? await api.put(`${API}/${workbook._id}`, payload)
+        : await api.post(API, payload);
       const id = response.data?.data?._id;
       if (!id) throw new Error("The saved worksheet was not returned");
       toast.success(`${meta.singular[0].toUpperCase()}${meta.singular.slice(1)} saved`);
@@ -1215,6 +1297,7 @@ export default function FinancialWorkbookManager({
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
+              {workbook._id && <Button variant="outline" size="sm" onClick={copyForNextYear}><Plus className="mr-1.5 h-4 w-4" />Prepare next year</Button>}
               <Button variant="outline" size="sm" onClick={exportWorkbook} disabled={!previewReady || missingManualValues}><FileSpreadsheet className="mr-1.5 h-4 w-4" />Excel</Button>
               <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!previewReady || missingManualValues}><Printer className="mr-1.5 h-4 w-4" />Print</Button>
               <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="Worksheet help" title="Quick help">
@@ -1240,7 +1323,7 @@ export default function FinancialWorkbookManager({
             title={workbook.title}
           />
 
-          {!viewOnly && <Card className="border-slate-200 shadow-sm">
+          {!viewOnly && <Card className="gap-0 border-slate-200 py-0 shadow-sm">
             <CardContent className="flex flex-wrap items-center gap-3 p-3">
               {workbook.periods.map((period, index) => (
                 <div key={period.periodId} className="flex flex-wrap items-end gap-2 rounded-lg border bg-slate-50 p-2">
@@ -1282,7 +1365,7 @@ export default function FinancialWorkbookManager({
           {!viewOnly && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-2 shadow-sm">
               <span className="px-2 text-xs font-semibold text-slate-600">Add to worksheet:</span>
-              <Button size="sm" variant="outline" onClick={() => addRow("normal")}><Plus className="mr-1 h-3.5 w-3.5" />Account line</Button>
+              <Button size="sm" variant="outline" onClick={() => addRow("normal")}><Plus className="mr-1 h-3.5 w-3.5" />New line</Button>
               <Button size="sm" variant="outline" onClick={() => addRow("normal", "manual")}><Plus className="mr-1 h-3.5 w-3.5" />Manual line</Button>
               <Button size="sm" variant="outline" onClick={() => addRow("heading")}>Heading</Button>
               <Button size="sm" variant="outline" onClick={() => addRow("subtotal")}><Calculator className="mr-1 h-3.5 w-3.5" />Calculated line</Button>
@@ -1298,7 +1381,7 @@ export default function FinancialWorkbookManager({
             </div>
           )}
 
-          <Card className="overflow-hidden border-slate-300 shadow-sm">
+          <Card className="gap-0 overflow-hidden border-slate-300 py-0 shadow-sm">
             <CardContent className="p-0">
               <div className="border-b bg-white px-4 py-4 text-center">
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-700">ANTAB AGRO LIMITED</p>
@@ -1394,7 +1477,7 @@ export default function FinancialWorkbookManager({
                                 onKeyDown={(event) => {
                                   if (event.key === "Enter") {
                                     event.preventDefault();
-                                    addRow("normal");
+                                    addRow("normal", "blank", rowIndex);
                                   }
                                 }}
                                 placeholder={row.kind === "heading" ? "Section heading" : "Type a particular"}
@@ -1437,6 +1520,7 @@ export default function FinancialWorkbookManager({
                                   <option value="total">Total</option>
                                 </select>
                                 <div className="flex shrink-0">
+                                  <Button variant="ghost" size="icon" className="h-7 w-6 text-emerald-700" onClick={() => addRow("normal", "blank", rowIndex)} aria-label={`Insert line after ${row.label || `row ${rowIndex + 1}`}`} title="Insert line below"><Plus className="h-3 w-3" /></Button>
                                   <Button variant="ghost" size="icon" className="h-7 w-6" onClick={() => moveRow(rowIndex, -1)} aria-label="Move row up"><ArrowUp className="h-3 w-3" /></Button>
                                   <Button variant="ghost" size="icon" className="h-7 w-6" onClick={() => moveRow(rowIndex, 1)} aria-label="Move row down"><ArrowDown className="h-3 w-3" /></Button>
                                   <Button variant="ghost" size="icon" className="h-7 w-6 text-rose-600" onClick={() => removeRow(row.rowId)} aria-label={`Remove ${row.label || "row"}`}><Trash2 className="h-3 w-3" /></Button>
@@ -1568,6 +1652,7 @@ export default function FinancialWorkbookManager({
                       <option value="account">Account heads and approved vouchers</option>
                       {workbookType !== "ANNEXURE" && <option value="workbook">Another note or annexure</option>}
                       <option value="formula">Add or subtract other worksheet lines</option>
+                      <option value="percentage">Percentage of another amount</option>
                       <option value="manual">Enter an amount</option>
                       <option value="blank">Leave blank</option>
                     </select>
@@ -1600,7 +1685,7 @@ export default function FinancialWorkbookManager({
                         Which balance or activity?
                         <select
                           value={cellDraft.basis}
-                          onChange={(event) => setCellDraft({ ...cellDraft, basis: event.target.value as CellConfig["basis"] })}
+                          onChange={(event) => setCellDraft({ ...cellDraft, basis: event.target.value as CellConfig["basis"], transactionCategory: "" })}
                           className="h-9 w-full rounded-md border bg-white px-3 text-sm"
                         >
                           <option value="movement">Activity during this period</option>
@@ -1608,6 +1693,14 @@ export default function FinancialWorkbookManager({
                           <option value="closing">Balance at the period end</option>
                         </select>
                       </label>
+                      {cellDraft.basis === "movement" && <label className="block space-y-1 text-xs font-medium text-slate-600">
+                        Voucher category
+                        <select value={cellDraft.transactionCategory || ""} onChange={(event) => setCellDraft({ ...cellDraft, transactionCategory: event.target.value })} className="h-9 w-full rounded-md border bg-white px-3 text-sm">
+                          <option value="">All approved vouchers</option>
+                          {voucherCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                        </select>
+                        <span className="block text-[11px] font-normal text-slate-500">For example, select Purchase to show only purchase activity for these accounts. Unclassified vouchers are not included.</span>
+                      </label>}
                       <p className="text-[11px] leading-relaxed text-slate-500">
                         Activity includes only vouchers in the selected period. Closing includes the opening balance as well, so choose the same basis and dates when comparing with the trial balance.
                       </p>
@@ -1776,6 +1869,42 @@ export default function FinancialWorkbookManager({
                     </div>
                   )}
 
+                  {cellDraft.sourceType === "percentage" && (
+                    <div className="space-y-3 rounded-lg border bg-slate-50 p-3">
+                      <p className="text-xs text-slate-600">Choose an earlier amount and an earlier rate. The result is amount × rate ÷ 100 for each period.</p>
+                      {(["percentageBase", "percentageRate"] as const).map((field) => (
+                        <div key={field} className="grid gap-2 sm:grid-cols-2">
+                          <label className="space-y-1 text-xs font-medium text-slate-600">
+                            {field === "percentageBase" ? "Base line" : "Rate line"}
+                            <select
+                              value={cellDraft[field]?.rowId || ""}
+                              onChange={(event) => {
+                                const rowId = event.target.value;
+                                setCellDraft({ ...cellDraft, [field]: { rowId, columnId: formulaColumnsForRow(rowId)[0]?.columnId || "" } });
+                              }}
+                              className="h-9 w-full rounded-md border bg-white px-2 text-sm"
+                            >
+                              <option value="">Choose earlier line</option>
+                              {formulaRows.map((row) => <option key={row.rowId} value={row.rowId}>{row.label}</option>)}
+                            </select>
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-slate-600">
+                            Amount column
+                            <select
+                              value={cellDraft[field]?.columnId || ""}
+                              disabled={!cellDraft[field]?.rowId}
+                              onChange={(event) => setCellDraft({ ...cellDraft, [field]: { rowId: cellDraft[field]?.rowId || "", columnId: event.target.value } })}
+                              className="h-9 w-full rounded-md border bg-white px-2 text-sm"
+                            >
+                              <option value="">Choose amount</option>
+                              {formulaColumnsForRow(cellDraft[field]?.rowId || "").map((column) => <option key={column.columnId} value={column.columnId}>{column.label}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {cellDraft.sourceType === "manual" && (
                     <div className="space-y-2 rounded-lg border bg-slate-50 p-3">
                       <p className="text-xs font-semibold text-slate-700">Enter the amount for each period</p>
@@ -1833,9 +1962,15 @@ export default function FinancialWorkbookManager({
                             {adjustment.sourceType === "account" ? (
                               <div className="grid gap-2 sm:grid-cols-2">
                                 <AccountMultiSelect accounts={accounts} selected={adjustment.accountIds} onChange={(accountIds) => change({ accountIds })} />
-                                <select aria-label="Adjustment account balance" value={adjustment.basis} onChange={(event) => change({ basis: event.target.value as Adjustment["basis"] })} className="h-9 rounded-md border px-2 text-sm">
+                                <select aria-label="Adjustment account balance" value={adjustment.basis} onChange={(event) => change({ basis: event.target.value as Adjustment["basis"], transactionCategory: "" })} className="h-9 rounded-md border px-2 text-sm">
                                   <option value="movement">Activity during this period</option><option value="opening">Balance at the beginning</option><option value="closing">Balance at the period end</option>
                                 </select>
+                                {adjustment.basis === "movement" && <label className="space-y-1 text-xs text-slate-600 sm:col-span-2">Voucher category
+                                  <select value={adjustment.transactionCategory || ""} onChange={(event) => change({ transactionCategory: event.target.value })} className="h-9 w-full rounded-md border bg-white px-2 text-sm">
+                                    <option value="">All approved vouchers</option>
+                                    {voucherCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                                  </select>
+                                </label>}
                               </div>
                             ) : (
                               <div className="grid gap-2 sm:grid-cols-3">
@@ -1893,7 +2028,7 @@ export default function FinancialWorkbookManager({
                   periods={accountBreakdown.periods}
                   onViewVouchers={(node) => setVoucherView({
                     accountId: node.accountId, accountName: `${node.code} · ${node.name}`,
-                    periodId: accountBreakdown.periods[0].periodId, scope: "period", page: 0,
+                    periodId: accountBreakdown.periods[0].periodId, scope: "period", page: 0, search: "",
                   })}
                 />
               ) : null}
@@ -1910,7 +2045,8 @@ export default function FinancialWorkbookManager({
                     </select>
                     <Button type="button" variant="ghost" size="icon" aria-label="Close voucher details" onClick={() => setVoucherView(null)}><X className="h-4 w-4" /></Button>
                   </div>
-                  <p className="text-xs text-slate-500">These vouchers are part of the ledger; avoid counting them again as adjustments. Showing vouchers posted directly to this account, not its children.</p>
+                  <p className="text-xs text-slate-500">Showing approved vouchers posted directly to this account, not its children{accountBreakdown.transactionCategory ? ` · ${accountBreakdown.transactionCategory} only` : ""}. Avoid counting ledger movements again as adjustments.</p>
+                  <Input aria-label="Search vouchers" placeholder="Search voucher number or description" value={voucherView.search} onChange={(event) => setVoucherView({ ...voucherView, search: event.target.value, page: 0 })} className="h-9 text-sm" />
                   {loadingVouchers ? <p className="text-sm text-slate-500">Loading vouchers…</p> : voucherError ? (
                     <p role="alert" className="text-sm text-rose-700">{voucherError}</p>
                   ) : voucherData && (
@@ -1971,7 +2107,7 @@ export default function FinancialWorkbookManager({
               <p className="mt-1 text-sm text-slate-500">{meta.description}</p>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {workbookType === "REPORT" && <Button asChild variant="outline"><Link href="/accounts/reports/financial/financial-notes">Notes</Link></Button>}
             {workbookType !== "ANNEXURE" && <Button asChild variant="outline"><Link href="/accounts/reports/financial/annexures">Annexures</Link></Button>}
             <Button variant="outline" size="icon" onClick={() => void loadList()} disabled={loading} aria-label="Refresh worksheets"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
@@ -1990,7 +2126,7 @@ export default function FinancialWorkbookManager({
         />
 
         {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
-        <Card className="overflow-hidden border-0 shadow-sm">
+        <Card className="gap-0 overflow-hidden border-0 py-0 shadow-sm">
           <CardContent className="p-0">
             {loading ? (
               <div className="flex justify-center p-12"><Loader2 className="h-5 w-5 animate-spin text-emerald-700" /></div>
